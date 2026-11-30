@@ -1,5 +1,6 @@
 package net.explorviz.landscape.api.v3;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Consumes;
@@ -11,10 +12,21 @@ import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.StreamingOutput;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 import net.explorviz.landscape.api.v3.model.CityRenameRequest;
 import net.explorviz.landscape.api.v3.model.CommitComparison;
 import net.explorviz.landscape.api.v3.model.EvolutionStructureBatchRequest;
@@ -28,6 +40,7 @@ import net.explorviz.landscape.api.v3.model.landscape.FlatLandscapeDto;
 import net.explorviz.landscape.repository.FileDetailedMapper;
 import net.explorviz.landscape.repository.FileHistoryRepository;
 import net.explorviz.landscape.repository.FileRevisionRepository;
+import net.explorviz.landscape.repository.StaticStructureCache;
 import net.explorviz.landscape.repository.StructureRepository;
 import org.jboss.resteasy.reactive.RestPath;
 import org.jboss.resteasy.reactive.RestQuery;
@@ -44,6 +57,8 @@ public class StructureResource {
   @Inject FileDetailedMapper fileDetailedMapper;
   @Inject FileRevisionRepository fileRevisionRepository;
   @Inject FileHistoryRepository fileHistoryRepository;
+  @Inject StaticStructureCache staticStructureCache;
+  @Inject ObjectMapper objectMapper;
 
   /** Check whether the landscape has runtime or repository analysis data. */
   @GET
@@ -93,6 +108,8 @@ public class StructureResource {
     if (effectiveName == null) {
       throw new NotFoundException("City not found in landscape");
     }
+    // The static structure of every commit names the city.
+    staticStructureCache.invalidate(landscapeToken);
 
     return Response.ok(Map.of("id", cityId, "name", effectiveName)).build();
   }
@@ -109,15 +126,20 @@ public class StructureResource {
   @GET
   @Produces(MediaType.APPLICATION_JSON)
   @Path("/evolution/{repositoryName}/{commitHash}")
-  public FlatLandscapeDto getStaticStructureData(
+  public Response getStaticStructureData(
       @RestPath final String landscapeToken,
       @RestPath final String repositoryName,
-      @RestPath final String commitHash) {
-    final Session session = sessionFactory.openSession();
-
-    return structureRepository.fetchFlatLandscapeForStaticData(
-        session,
-        new StructureRepository.StaticDataRequest(landscapeToken, repositoryName, commitHash));
+      @RestPath final String commitHash,
+      @Context final HttpHeaders headers) {
+    return staticStructureResponse(
+        landscapeToken,
+        List.of(new RepositoryEvolutionSelectionDto(repositoryName, List.of(commitHash))),
+        headers,
+        () ->
+            structureRepository.fetchFlatLandscapeForStaticData(
+                sessionFactory.openSession(),
+                new StructureRepository.StaticDataRequest(
+                    landscapeToken, repositoryName, commitHash)));
   }
 
   /**
@@ -135,17 +157,23 @@ public class StructureResource {
   @GET
   @Produces(MediaType.APPLICATION_JSON)
   @Path("/evolution/{repositoryName}/{firstCommitHash}-{secondCommitHash}")
-  public FlatLandscapeDto getCombinedStaticStructureData(
+  public Response getCombinedStaticStructureData(
       @RestPath final String landscapeToken,
       @RestPath final String repositoryName,
       @RestPath final String firstCommitHash,
-      @RestPath final String secondCommitHash) {
-    final Session session = sessionFactory.openSession();
-
-    return structureRepository.fetchCombinedFlatLandscape(
-        session,
-        new StructureRepository.CombinedStaticDataRequest(
-            landscapeToken, repositoryName, firstCommitHash, secondCommitHash));
+      @RestPath final String secondCommitHash,
+      @Context final HttpHeaders headers) {
+    return staticStructureResponse(
+        landscapeToken,
+        List.of(
+            new RepositoryEvolutionSelectionDto(
+                repositoryName, List.of(firstCommitHash, secondCommitHash))),
+        headers,
+        () ->
+            structureRepository.fetchCombinedFlatLandscape(
+                sessionFactory.openSession(),
+                new StructureRepository.CombinedStaticDataRequest(
+                    landscapeToken, repositoryName, firstCommitHash, secondCommitHash)));
   }
 
   /**
@@ -157,16 +185,86 @@ public class StructureResource {
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
   @Path("/evolution/batch")
-  public FlatLandscapeDto postEvolutionStructureBatch(
-      @RestPath final String landscapeToken, final EvolutionStructureBatchRequest request) {
+  public Response postEvolutionStructureBatch(
+      @RestPath final String landscapeToken,
+      final EvolutionStructureBatchRequest request,
+      @Context final HttpHeaders headers) {
 
     final List<RepositoryEvolutionSelectionDto> repositories =
-        EvolutionStructureBatchValidator.validatedSelections(request);
+        EvolutionStructureBatchValidator.validatedSelections(request).stream()
+            .map(
+                selection ->
+                    new RepositoryEvolutionSelectionDto(
+                        selection.repositoryName(), List.copyOf(selection.commitHashes())))
+            .toList();
 
-    final Session session = sessionFactory.openSession();
+    return staticStructureResponse(
+        landscapeToken,
+        repositories,
+        headers,
+        () ->
+            structureRepository.fetchFlatLandscapeForEvolutionBatch(
+                sessionFactory.openSession(), landscapeToken, repositories));
+  }
 
-    return structureRepository.fetchFlatLandscapeForEvolutionBatch(
-        session, landscapeToken, repositories);
+  /**
+   * The static structure of the selected commits as a JSON response, taken from the {@link
+   * StaticStructureCache} if the landscape did not change since the same commits were last asked
+   * for. The response is kept compressed, which is how nearly every client wants it, and takes a
+   * small part of the memory.
+   *
+   * @param selections The selected commits, which identify the response within the landscape
+   * @param loader Reads the structure of the selected commits from the database
+   */
+  private Response staticStructureResponse(
+      final String landscapeToken,
+      final List<RepositoryEvolutionSelectionDto> selections,
+      final HttpHeaders headers,
+      final Supplier<FlatLandscapeDto> loader) {
+
+    final byte[] gzippedJson =
+        staticStructureCache.get(landscapeToken, selections, () -> gzippedJson(loader.get()));
+
+    final Response.ResponseBuilder response =
+        Response.ok().type(MediaType.APPLICATION_JSON).header(HttpHeaders.VARY, "Accept-Encoding");
+
+    if (acceptsGzip(headers)) {
+      return response.entity(gzippedJson).header(HttpHeaders.CONTENT_ENCODING, "gzip").build();
+    }
+
+    final StreamingOutput json =
+        output -> {
+          try (GZIPInputStream input = new GZIPInputStream(new ByteArrayInputStream(gzippedJson))) {
+            input.transferTo(output);
+          }
+        };
+    return response.entity(json).build();
+  }
+
+  private byte[] gzippedJson(final FlatLandscapeDto landscape) {
+    final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    try (GZIPOutputStream gzip = new GZIPOutputStream(bytes)) {
+      objectMapper.writeValue(gzip, landscape);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return bytes.toByteArray();
+  }
+
+  private static boolean acceptsGzip(final HttpHeaders headers) {
+    final String acceptEncoding = headers.getHeaderString(HttpHeaders.ACCEPT_ENCODING);
+    if (acceptEncoding == null) {
+      return false;
+    }
+    for (final String coding : acceptEncoding.toLowerCase(Locale.ROOT).split(",")) {
+      final String[] parts = coding.trim().split(";");
+      final String name = parts[0].trim();
+      final boolean refused = parts.length > 1 && parts[1].replace(" ", "").matches("q=0(\\.0*)?");
+      if (("gzip".equals(name) || "*".equals(name)) && !refused) {
+        return true;
+      }
+    }
+    return false;
   }
 
   @GET

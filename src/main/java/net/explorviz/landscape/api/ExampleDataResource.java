@@ -24,6 +24,7 @@ import net.explorviz.landscape.ogm.FileRevision;
 import net.explorviz.landscape.ogm.Function;
 import net.explorviz.landscape.ogm.Landscape;
 import net.explorviz.landscape.ogm.Repository;
+import net.explorviz.landscape.repository.StaticStructureCache;
 import org.jboss.resteasy.reactive.RestQuery;
 import org.neo4j.ogm.model.Result;
 import org.neo4j.ogm.session.Session;
@@ -38,6 +39,9 @@ import org.neo4j.ogm.session.SessionFactory;
 public class ExampleDataResource {
 
   @Inject SessionFactory sessionFactory;
+
+  /** The examples write to the database directly, so every kept response may be outdated. */
+  @Inject StaticStructureCache staticStructureCache;
 
   @GET
   @Path("/repo")
@@ -114,6 +118,7 @@ public class ExampleDataResource {
                   });
             });
 
+    staticStructureCache.invalidateAll();
     return "Successfully created example \"repo\"";
   }
 
@@ -282,6 +287,7 @@ public class ExampleDataResource {
     final Session session = sessionFactory.openSession();
     session.save(List.of(landscape, application1, application2));
 
+    staticStructureCache.invalidateAll();
     return "Successfully created example \"monorepo\"";
   }
 
@@ -291,6 +297,7 @@ public class ExampleDataResource {
   public String createPetclinicStatic() {
     final String resourceFilePath = "example-data/petclinic-static.cypher";
     executeCypherFile(resourceFilePath);
+    staticStructureCache.invalidateAll();
     return "Successfully created example \"petclinic-static\"";
   }
 
@@ -299,6 +306,7 @@ public class ExampleDataResource {
   public String purgeDatabase() {
     final Session session = sessionFactory.openSession();
     session.purgeDatabase();
+    staticStructureCache.invalidateAll();
     return "Database purge successful";
   }
 
@@ -366,6 +374,7 @@ public class ExampleDataResource {
   public String createTestingMultiRepo() {
     createTestingRepository("hello-world");
     createTestingRepositoryDifferentBranchPoint("hello-underworld");
+    staticStructureCache.invalidateAll();
     return "Successfully created example \"multirepo\"";
   }
 }

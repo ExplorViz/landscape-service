@@ -14,6 +14,7 @@ import net.explorviz.landscape.proto.FileData;
 import net.explorviz.landscape.proto.FileDataService;
 import net.explorviz.landscape.repository.CommitMetricsAccumulator;
 import net.explorviz.landscape.repository.PendingMetricsCommitTracker;
+import net.explorviz.landscape.repository.StaticStructureCache;
 import net.explorviz.landscape.util.GrpcExceptionMapper;
 import org.neo4j.ogm.session.Session;
 import org.neo4j.ogm.session.SessionFactory;
@@ -28,6 +29,7 @@ public class FileDataServiceImpl implements FileDataService {
   @Inject FileDataBatchWriter fileDataBatchWriter;
   @Inject CommitMetricsAccumulator commitMetricsAccumulator;
   @Inject PendingMetricsCommitTracker pendingMetricsCommitTracker;
+  @Inject StaticStructureCache staticStructureCache;
 
   @Blocking
   @Override
@@ -59,6 +61,18 @@ public class FileDataServiceImpl implements FileDataService {
   }
 
   private Uni<Empty> persistBatch(final List<FileData> files) {
+    try {
+      return persistBatchAndUpdateMetrics(files);
+    } finally {
+      // The files, their metrics and their directories are what a static structure consists of.
+      files.stream()
+          .map(FileData::getLandscapeToken)
+          .distinct()
+          .forEach(staticStructureCache::invalidate);
+    }
+  }
+
+  private Uni<Empty> persistBatchAndUpdateMetrics(final List<FileData> files) {
     final Session session = sessionFactory.openSession();
     String landscapeToken = null;
     String repoName = null;

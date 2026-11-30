@@ -39,6 +39,7 @@ import net.explorviz.landscape.repository.PersistCommitTimingLogger;
 import net.explorviz.landscape.repository.PersistCommitTimingReport;
 import net.explorviz.landscape.repository.RepositoryCommitPersistenceCoordinator;
 import net.explorviz.landscape.repository.RepositoryRepository;
+import net.explorviz.landscape.repository.StaticStructureCache;
 import net.explorviz.landscape.repository.TagRepository;
 import net.explorviz.landscape.util.GrpcExceptionMapper;
 import org.neo4j.ogm.session.Session;
@@ -68,6 +69,7 @@ public class CommitServiceImpl implements CommitService {
   @Inject ContributorRepository contributorRepository;
   @Inject SessionFactory sessionFactory;
   @Inject RepositoryCommitPersistenceCoordinator commitPersistenceCoordinator;
+  @Inject StaticStructureCache staticStructureCache;
 
   @Blocking
   @Override
@@ -98,6 +100,9 @@ public class CommitServiceImpl implements CommitService {
       pendingMetricsCommitTracker.invalidate(
           request.getLandscapeToken(), request.getRepositoryName());
       return Uni.createFrom().failure(GrpcExceptionMapper.mapToGrpcException(e, request));
+    } finally {
+      // A commit that is persisted again changes which files it contains.
+      staticStructureCache.invalidate(request.getLandscapeToken());
     }
   }
 

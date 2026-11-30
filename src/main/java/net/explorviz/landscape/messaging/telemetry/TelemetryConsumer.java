@@ -20,6 +20,7 @@ import net.explorviz.landscape.messaging.telemetry.handler.RpcServerTelemetryHan
 import net.explorviz.landscape.messaging.telemetry.handler.TelemetryHandler;
 import net.explorviz.landscape.proto.TelemetryEntity;
 import net.explorviz.landscape.proto.TelemetryEntity.EntityDescriptorCase;
+import net.explorviz.landscape.repository.StaticStructureCache;
 import org.eclipse.microprofile.reactive.messaging.Incoming;
 import org.neo4j.ogm.session.Session;
 import org.neo4j.ogm.session.SessionFactory;
@@ -32,6 +33,8 @@ public class TelemetryConsumer {
   @Inject DemoMode demoMode;
 
   @Inject SessionFactory sessionFactory;
+
+  @Inject StaticStructureCache staticStructureCache;
 
   private static final Map<EntityDescriptorCase, TelemetryHandler> DESCRIPTOR_TO_HANDLER =
       new EnumMap<>(EntityDescriptorCase.class);
@@ -83,6 +86,10 @@ public class TelemetryConsumer {
       tx.commit();
     } catch (Exception e) {
       Log.error("Failed to process telemetry entity: " + entity, e);
+    } finally {
+      // Runtime data reaches into the static structure: it adds applications (cities) and sets
+      // the telemetry keys of the files of a commit.
+      staticStructureCache.invalidate(entity.getLandscapeTokenId());
     }
   }
 }

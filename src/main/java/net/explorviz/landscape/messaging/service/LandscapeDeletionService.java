@@ -6,6 +6,7 @@ import jakarta.inject.Inject;
 import net.explorviz.landscape.repository.DirectoryIdCache;
 import net.explorviz.landscape.repository.LandscapeRepository;
 import net.explorviz.landscape.repository.PendingMetricsCommitTracker;
+import net.explorviz.landscape.repository.StaticStructureCache;
 import org.neo4j.ogm.session.Session;
 import org.neo4j.ogm.session.SessionFactory;
 
@@ -17,6 +18,8 @@ public class LandscapeDeletionService {
   @Inject DirectoryIdCache directoryIdCache;
 
   @Inject PendingMetricsCommitTracker pendingMetricsCommitTracker;
+
+  @Inject StaticStructureCache staticStructureCache;
 
   @Inject SessionFactory sessionFactory;
 
@@ -33,6 +36,9 @@ public class LandscapeDeletionService {
     } catch (Exception e) {
       Log.errorf(e, "Failed to delete landscape data for token %s", landscapeTokenId);
       throw e;
+    } finally {
+      // Also after a failure, as the batches deleted until then are gone.
+      staticStructureCache.invalidate(landscapeTokenId);
     }
   }
 }

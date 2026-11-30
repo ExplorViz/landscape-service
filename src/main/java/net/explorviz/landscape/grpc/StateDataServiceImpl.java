@@ -28,6 +28,7 @@ import net.explorviz.landscape.repository.FileRevisionIdCache;
 import net.explorviz.landscape.repository.LandscapeRepository;
 import net.explorviz.landscape.repository.PendingMetricsCommitTracker;
 import net.explorviz.landscape.repository.RepositoryRepository;
+import net.explorviz.landscape.repository.StaticStructureCache;
 import net.explorviz.landscape.util.GrpcExceptionMapper;
 import org.neo4j.ogm.session.Session;
 import org.neo4j.ogm.session.SessionFactory;
@@ -59,6 +60,8 @@ public class StateDataServiceImpl implements StateDataService {
   @Inject LandscapeRepository landscapeRepository;
 
   @Inject RepositoryRepository repositoryRepository;
+
+  @Inject StaticStructureCache staticStructureCache;
 
   @Blocking
   @Override
@@ -100,6 +103,8 @@ public class StateDataServiceImpl implements StateDataService {
       return Uni.createFrom().failure(GrpcExceptionMapper.mapToGrpcException(e, request));
     } finally {
       session.clear();
+      // The state of an analysis names the applications (cities) of the repository.
+      staticStructureCache.invalidate(request.getLandscapeToken());
     }
   }
 

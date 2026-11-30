@@ -9,6 +9,7 @@ import net.explorviz.landscape.repository.CommitFileRevisionCache;
 import net.explorviz.landscape.repository.DirectoryIdCache;
 import net.explorviz.landscape.repository.FileRevisionIdCache;
 import net.explorviz.landscape.repository.PendingMetricsCommitTracker;
+import net.explorviz.landscape.repository.StaticStructureCache;
 import org.neo4j.ogm.model.Result;
 import org.neo4j.ogm.session.Session;
 
@@ -58,6 +59,10 @@ public class TestUtils {
       final var commitTracker = container.instance(PendingMetricsCommitTracker.class);
       if (commitTracker.isAvailable()) {
         commitTracker.get().clear();
+      }
+      final var structureCache = container.instance(StaticStructureCache.class);
+      if (structureCache.isAvailable()) {
+        structureCache.get().invalidateAll();
       }
     }
   }
