@@ -145,7 +145,15 @@ public class StructureRepository {
    * the work would grow with the number of commits of the repository. The size of the directory
    * tree does not depend on the number of commits.
    *
-   * <p>Only the properties that are mapped into the response are returned.
+   * <p>The files are grouped by their directory, and the paths are only expanded into their
+   * prefixes for the directories. Expanding the path of every file would yield one row per file and
+   * level of nesting, most of them duplicates to be removed. The files are matched and collected
+   * rather than gathered by a pattern comprehension per directory, which takes twice as long for
+   * commits with few files in a repository with many file revisions.
+   *
+   * <p>Only the properties that are mapped into the response are returned. They are picked from the
+   * property map of a node, which is read once, as looking up every key on the node itself is
+   * notably slower for files with many metrics.
    */
   private static final String STATIC_STRUCTURE_QUERY =
       """
@@ -171,30 +179,45 @@ public class StructureRepository {
       }
       WITH request, files, a, appRoot
 
-      MATCH chain = (appRoot) ( ()-[:CONTAINS]->(:Directory) )* (parent:Directory)
-        -[:CONTAINS]->(file:FileRevision)
+      // Directories below the application root, each with its files of the commit. The application
+      // root itself is dropped from the path, as it should not become a district.
+      MATCH chain = (appRoot) ( ()-[:CONTAINS]->(:Directory) )* (directory:Directory)
+      MATCH (directory)-[:CONTAINS]->(file:FileRevision)
       WHERE file IN files
+      WITH request, a, chain, collect(file) AS directoryFiles
+      WITH request.key AS resultKey, a, directoryFiles, [a] + nodes(chain)[1..] AS pathToDirectory
+      WITH *, [node IN pathToDirectory[1..] | node.name] AS directoryNames
 
-      // [application, ...directories below the application root..., file]. The application root
-      // itself is dropped, as it should not become a district.
-      WITH request.key AS resultKey, a, [a] + nodes(chain)[1..] AS pathToFile
+      // Every prefix of the path to a directory and every file of the directory denotes one node
+      // of the resulting landscape. Directories that have no file of the commit below them are
+      // never reached. Prefixes shared by several directories are removed below.
+      CALL (pathToDirectory, directoryNames, directoryFiles) {
+        UNWIND range(0, size(pathToDirectory) - 1) AS depth
+        RETURN
+          pathToDirectory[depth] AS n,
+          CASE depth WHEN 0 THEN null ELSE pathToDirectory[depth - 1] END AS parent,
+          string.join(directoryNames[0..depth], "/") AS fqn
+        UNION ALL
+        UNWIND directoryFiles AS file
+        RETURN
+          file AS n,
+          last(pathToDirectory) AS parent,
+          string.join(directoryNames + file.name, "/") AS fqn
+      }
+      WITH DISTINCT resultKey, a, n, parent, fqn
 
-      // Every prefix of such a path denotes one node of the resulting landscape.
-      UNWIND range(0, size(pathToFile) - 1) AS depth
-      WITH DISTINCT resultKey, a, pathToFile[0..depth + 1] AS pathNodes
-
-      WITH resultKey, a, pathNodes, last(pathNodes) AS n
+      WITH *, properties(n) AS properties
       RETURN
         resultKey,
         id(n) AS id,
         labels(n) AS labels,
-        {k IN keys(n)
+        {k IN keys(properties)
          WHERE k IN ['language', 'hash', 'telemetryKey', 'displayName'] OR k STARTS WITH 'metrics.'
-         | k: n[k]} AS properties,
+         | k: properties[k]} AS properties,
         n.name AS name,
-        string.join([node IN pathNodes[1..] | node.name], "/") as fqn,
+        fqn,
         id(a) AS cityId,
-        id(pathNodes[-2]) AS parentId
+        id(parent) AS parentId
       """;
 
   private static final int STATIC_COMMIT_BATCH_SIZE = 25;
