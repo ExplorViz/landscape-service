@@ -32,6 +32,10 @@ For development instructions, continue reading below. If you just want to run Ex
     - [Field](#field)
     - [FileRevision](#filerevision)
     - [Function](#function)
+    - [GenericBuilding](#genericbuilding)
+    - [GenericCity](#genericcity)
+    - [GenericDataset](#genericdataset)
+    - [GenericDistrict](#genericdistrict)
     - [Landscape](#landscape)
     - [Parameter](#parameter)
     - [Repository](#repository)
@@ -43,6 +47,10 @@ For development instructions, continue reading below. If you just want to run Ex
     - [GET /v3/landscapes/{landscapeToken}/structure/evolution/{repositoryName}/{commitHash}](#get-v3landscapeslandscapetokenstructureevolutionrepositorynamecommithash)
     - [GET /v3/landscapes/{landscapeToken}/structure/evolution/{repositoryName}/{firstCommitHash}-{secondCommitHash}](#get-v3landscapeslandscapetokenstructureevolutionrepositorynamefirstcommithash-secondcommithash)
     - [POST /v3/landscapes/{landscapeToken}/structure/evolution/batch](#post-v3landscapeslandscapetokenstructureevolutionbatch)
+    - [GET /v3/landscapes/{landscapeToken}/structure/generic](#get-v3landscapeslandscapetokenstructuregeneric)
+    - [GET /v3/landscapes/{landscapeToken}/structure/generic/{datasetName}](#get-v3landscapeslandscapetokenstructuregenericdatasetname)
+    - [PUT /v3/landscapes/{landscapeToken}/structure/generic/{datasetName}](#put-v3landscapeslandscapetokenstructuregenericdatasetname)
+    - [DELETE /v3/landscapes/{landscapeToken}/structure/generic/{datasetName}](#delete-v3landscapeslandscapetokenstructuregenericdatasetname)
     - [GET /v3/landscapes/{landscapeToken}/repositories](#get-v3landscapeslandscapetokenrepositories)
     - [GET /v3/landscapes/{landscapeToken}/commit-tree/{repositoryName}](#get-v3landscapeslandscapetokencommit-treerepositoryname)
 
@@ -209,6 +217,38 @@ The tests are also run as part of the git pre-commit hook.
 | endLine             | int                       |
 | metrics             | Map&lt;String, Double&gt; |
 
+### GenericBuilding
+
+|  Field  |           Type            |
+|---------|---------------------------|
+| **id**  | **Long**                  |
+| name    | String                    |
+| metrics | Map&lt;String, Double&gt; |
+
+### GenericCity
+
+| Field  |   Type   |
+|--------|----------|
+| **id** | **Long** |
+| name   | String   |
+
+### GenericDataset
+
+Root of a named set of generic structure data that is uploaded via the REST-API instead of being derived from runtime or evolution analysis.
+The path is `(:Landscape)-[:CONTAINS]->(:GenericDataset)-[:CONTAINS]->(:GenericCity)`, where cities contain arbitrarily nested `GenericDistrict` nodes and `GenericBuilding` nodes via `CONTAINS`.
+
+| Field  |   Type   |
+|--------|----------|
+| **id** | **Long** |
+| name   | String   |
+
+### GenericDistrict
+
+| Field  |   Type   |
+|--------|----------|
+| **id** | **Long** |
+| name   | String   |
+
 ### Landscape
 
 |    Field    |    Type    |
@@ -309,6 +349,64 @@ Request JSON body:
 ```
 
 Each entry lists a repository name and either one commit hash or two hashes (baseline then target; comparison semantics match `GET .../evolution/{repositoryName}/{firstCommitHash}-{secondCommitHash}`). Repository names must be unique in the list. Returns one flat landscape containing the merged structure from all requested repositories.
+
+### GET /v3/landscapes/{landscapeToken}/structure/generic
+
+```Java
+List<String> getDatasetNames(String landscapeToken);
+```
+
+Returns the names of all generic datasets of a landscape in alphabetical order.
+
+### GET /v3/landscapes/{landscapeToken}/structure/generic/{datasetName}
+
+```Java
+FlatLandscapeDto getDataset(String landscapeToken, String datasetName);
+```
+
+Returns the cities, districts and buildings of a generic dataset as a flat landscape.
+All models have the `type` and `originOfData` value `generic`, and the `fqn` is the `/`-separated path of names below the city.
+Responds with `404` if the landscape has no dataset of that name.
+
+### PUT /v3/landscapes/{landscapeToken}/structure/generic/{datasetName}
+
+```Java
+void putDataset(String landscapeToken, String datasetName, GenericDatasetRequest request);
+```
+
+Request JSON body:
+
+```json
+{
+  "cities": [
+    {
+      "name": "europe",
+      "districts": [
+        {
+          "name": "germany",
+          "districts": [],
+          "buildings": [{ "name": "berlin", "metrics": { "revenue": 12.5 } }]
+        }
+      ],
+      "buildings": [{ "name": "headquarters" }]
+    }
+  ]
+}
+```
+
+Uploads a generic dataset, i.e. structure data that does not stem from runtime or evolution analysis.
+The dataset is created if the landscape (which is created on demand) has none of that name and is replaced as a whole otherwise.
+Districts can be nested arbitrarily deep; `districts`, `buildings` and `metrics` may be omitted.
+Names must be non-blank and unique among the districts and buildings of the same parent (cities: within the dataset), and metric values must be numbers.
+Responds with `204` on success and `400` for an invalid body.
+
+### DELETE /v3/landscapes/{landscapeToken}/structure/generic/{datasetName}
+
+```Java
+void deleteDataset(String landscapeToken, String datasetName);
+```
+
+Deletes a generic dataset including all of its content. Responds with `404` if the landscape has no dataset of that name.
 
 ### GET /v3/landscapes/{landscapeToken}/repositories
 

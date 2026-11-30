@@ -39,10 +39,20 @@ public final class StructureMapper {
 
   private static final String LABEL_GENERIC_ENTITY = "GenericTelemetryEntity";
 
-  private static final Set<String> CITY_LABELS = Set.of(LABEL_APPLICATION, LABEL_DATABASE_SYSTEM);
+  private static final String LABEL_GENERIC_CITY = "GenericCity";
+  private static final String LABEL_GENERIC_DISTRICT = "GenericDistrict";
+  private static final String LABEL_GENERIC_BUILDING = "GenericBuilding";
+
+  private static final Set<String> CITY_LABELS =
+      Set.of(LABEL_APPLICATION, LABEL_DATABASE_SYSTEM, LABEL_GENERIC_CITY);
 
   private static final Set<String> DISTRICT_LABELS =
-      Set.of(LABEL_SCOPE, LABEL_DIRECTORY, LABEL_RPC_SYSTEM, LABEL_RPC_NAMESPACE);
+      Set.of(
+          LABEL_SCOPE,
+          LABEL_DIRECTORY,
+          LABEL_RPC_SYSTEM,
+          LABEL_RPC_NAMESPACE,
+          LABEL_GENERIC_DISTRICT);
 
   private static final Set<String> BUILDING_LABELS =
       Set.of(
@@ -52,7 +62,8 @@ public final class StructureMapper {
           LABEL_HTTP_ENDPOINT,
           LABEL_HTTP_CLIENT,
           LABEL_MESSAGING_DESTINATION,
-          LABEL_GENERIC_ENTITY);
+          LABEL_GENERIC_ENTITY,
+          LABEL_GENERIC_BUILDING);
 
   private static final Map<String, ModelType> LABEL_TO_TYPE =
       Map.ofEntries(
@@ -68,7 +79,10 @@ public final class StructureMapper {
           Map.entry(LABEL_HTTP_ENDPOINT, ModelType.HTTP),
           Map.entry(LABEL_HTTP_CLIENT, ModelType.HTTP),
           Map.entry(LABEL_MESSAGING_DESTINATION, ModelType.MESSAGING),
-          Map.entry(LABEL_GENERIC_ENTITY, ModelType.UNKNOWN));
+          Map.entry(LABEL_GENERIC_ENTITY, ModelType.UNKNOWN),
+          Map.entry(LABEL_GENERIC_CITY, ModelType.GENERIC),
+          Map.entry(LABEL_GENERIC_DISTRICT, ModelType.GENERIC),
+          Map.entry(LABEL_GENERIC_BUILDING, ModelType.GENERIC));
 
   public record NodeData(
       Long id,

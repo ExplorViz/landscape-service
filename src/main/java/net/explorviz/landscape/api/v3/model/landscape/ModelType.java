@@ -31,7 +31,9 @@ public enum ModelType {
   HTTP("http"),
 
   /** Models originating from message broker operation analysis. */
-  MESSAGING("messaging");
+  MESSAGING("messaging"),
+
+  GENERIC("generic");
 
   private final String name;
 

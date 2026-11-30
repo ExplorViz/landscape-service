@@ -4,7 +4,8 @@ import com.fasterxml.jackson.annotation.JsonValue;
 
 public enum TypeOfAnalysis {
   RUNTIME("runtime"),
-  STATIC("static");
+  STATIC("static"),
+  GENERIC("generic");
 
   private final String name;
 
