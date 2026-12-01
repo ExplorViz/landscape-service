@@ -53,6 +53,7 @@ For development instructions, continue reading below. If you just want to run Ex
     - [DELETE /v3/landscapes/{landscapeToken}/structure/generic/{datasetName}](#delete-v3landscapeslandscapetokenstructuregenericdatasetname)
     - [GET /v3/landscapes/{landscapeToken}/repositories](#get-v3landscapeslandscapetokenrepositories)
     - [GET /v3/landscapes/{landscapeToken}/commit-tree/{repositoryName}](#get-v3landscapeslandscapetokencommit-treerepositoryname)
+    - [POST /v3/landscapes/{landscapeToken}/commit-tree/{repositoryName}/metrics](#post-v3landscapeslandscapetokencommit-treerepositorynamemetrics)
 
 # Development Instructions
 
@@ -423,3 +424,20 @@ CommitTreeDto getCommitTreeForRepositoryAndLandscape(String landscapeToken, Stri
 ```
 
 Returns the tree of commits associated with a repository in a landscape.
+
+### POST /v3/landscapes/{landscapeToken}/commit-tree/{repositoryName}/metrics
+
+```Java
+Map<String, FilteredCommitMetricsDto> postFilteredCommitMetrics(
+    String landscapeToken, String repositoryName, CommitMetricsFilterRequest request);
+```
+
+Returns the accumulated metrics of the repository's commits, by commit hash, but summed over only the files that the inclusion and exclusion expressions of the frontend's entity filter keep:
+
+```json
+{ "inclusionExpressions": ["src/main/**"], "exclusionExpressions": ["**/generated/**", "regex:Test\\.java$"] }
+```
+
+A file is kept if it matches one of the inclusion expressions (or none is given) and none of the exclusion expressions. Expressions are globs, or regular expressions after the prefix `regex:`, and are matched against the path of the file below the root directory of its application, as the frontend's filter does for buildings. Each value has the shape of the `metrics` and `metricFileCounts` of a commit in the commit tree. Commits whose files are not all analyzed yet are left out.
+
+The service keeps, per repository, the file revisions each commit adds to and removes from its first parent, so a request only replays these differences in memory. The first request for a repository reads them from the database, which takes about as long as accumulating the metrics of all of its commits once; later requests only read the commits added since. `explorviz.landscape.filtered-commit-metrics.max-repositories` (default 16) bounds the number of repositories kept.

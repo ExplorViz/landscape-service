@@ -4,6 +4,7 @@ import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import net.explorviz.landscape.repository.DirectoryIdCache;
+import net.explorviz.landscape.repository.FilteredCommitMetricsService;
 import net.explorviz.landscape.repository.LandscapeRepository;
 import net.explorviz.landscape.repository.PendingMetricsCommitTracker;
 import net.explorviz.landscape.repository.StaticStructureCache;
@@ -20,6 +21,8 @@ public class LandscapeDeletionService {
   @Inject PendingMetricsCommitTracker pendingMetricsCommitTracker;
 
   @Inject StaticStructureCache staticStructureCache;
+
+  @Inject FilteredCommitMetricsService filteredCommitMetricsService;
 
   @Inject SessionFactory sessionFactory;
 
@@ -39,6 +42,7 @@ public class LandscapeDeletionService {
     } finally {
       // Also after a failure, as the batches deleted until then are gone.
       staticStructureCache.invalidate(landscapeTokenId);
+      filteredCommitMetricsService.invalidate(landscapeTokenId);
     }
   }
 }

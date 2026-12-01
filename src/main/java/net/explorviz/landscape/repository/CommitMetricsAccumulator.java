@@ -98,7 +98,7 @@ public class CommitMetricsAccumulator {
    * Reads both commits' linked file revision ids and diffs them inside the database, so only the
    * (normally tiny) difference crosses the wire instead of two 100,000-element id lists.
    */
-  private static final String DIFF_CONTAINS_SETS =
+  static final String DIFF_CONTAINS_SETS =
       """
       MATCH (parent:Commit) WHERE id(parent) = $parentCommitId
       MATCH (parent)-[:CONTAINS]->(pf:FileRevision)

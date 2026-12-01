@@ -24,6 +24,7 @@ import net.explorviz.landscape.ogm.FileRevision;
 import net.explorviz.landscape.ogm.Function;
 import net.explorviz.landscape.ogm.Landscape;
 import net.explorviz.landscape.ogm.Repository;
+import net.explorviz.landscape.repository.FilteredCommitMetricsService;
 import net.explorviz.landscape.repository.StaticStructureCache;
 import org.jboss.resteasy.reactive.RestQuery;
 import org.neo4j.ogm.model.Result;
@@ -42,6 +43,8 @@ public class ExampleDataResource {
 
   /** The examples write to the database directly, so every kept response may be outdated. */
   @Inject StaticStructureCache staticStructureCache;
+
+  @Inject FilteredCommitMetricsService filteredCommitMetricsService;
 
   @GET
   @Path("/repo")
@@ -119,6 +122,7 @@ public class ExampleDataResource {
             });
 
     staticStructureCache.invalidateAll();
+    filteredCommitMetricsService.invalidateAll();
     return "Successfully created example \"repo\"";
   }
 
@@ -288,6 +292,7 @@ public class ExampleDataResource {
     session.save(List.of(landscape, application1, application2));
 
     staticStructureCache.invalidateAll();
+    filteredCommitMetricsService.invalidateAll();
     return "Successfully created example \"monorepo\"";
   }
 
@@ -298,6 +303,7 @@ public class ExampleDataResource {
     final String resourceFilePath = "example-data/petclinic-static.cypher";
     executeCypherFile(resourceFilePath);
     staticStructureCache.invalidateAll();
+    filteredCommitMetricsService.invalidateAll();
     return "Successfully created example \"petclinic-static\"";
   }
 
@@ -307,6 +313,7 @@ public class ExampleDataResource {
     final Session session = sessionFactory.openSession();
     session.purgeDatabase();
     staticStructureCache.invalidateAll();
+    filteredCommitMetricsService.invalidateAll();
     return "Database purge successful";
   }
 
@@ -375,6 +382,7 @@ public class ExampleDataResource {
     createTestingRepository("hello-world");
     createTestingRepositoryDifferentBranchPoint("hello-underworld");
     staticStructureCache.invalidateAll();
+    filteredCommitMetricsService.invalidateAll();
     return "Successfully created example \"multirepo\"";
   }
 }

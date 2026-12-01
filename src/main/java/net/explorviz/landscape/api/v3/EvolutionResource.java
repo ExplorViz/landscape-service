@@ -3,8 +3,10 @@ package net.explorviz.landscape.api.v3;
 import io.quarkus.logging.Log;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.BadRequestException;
+import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
@@ -17,13 +19,16 @@ import java.util.stream.Collectors;
 import net.explorviz.landscape.api.v3.model.BranchDto;
 import net.explorviz.landscape.api.v3.model.BranchPointDto;
 import net.explorviz.landscape.api.v3.model.CommitAuthorDto;
+import net.explorviz.landscape.api.v3.model.CommitMetricsFilterRequest;
 import net.explorviz.landscape.api.v3.model.CommitNodeDto;
 import net.explorviz.landscape.api.v3.model.CommitSampling;
 import net.explorviz.landscape.api.v3.model.CommitTreeDto;
+import net.explorviz.landscape.api.v3.model.FilteredCommitMetricsDto;
 import net.explorviz.landscape.ogm.Commit;
 import net.explorviz.landscape.ogm.Contributor;
 import net.explorviz.landscape.ogm.Repository;
 import net.explorviz.landscape.repository.CommitRepository;
+import net.explorviz.landscape.repository.FilteredCommitMetricsService;
 import net.explorviz.landscape.repository.RepositoryRepository;
 import net.explorviz.landscape.repository.TagRepository;
 import net.explorviz.landscape.util.CommitBranchOrderer;
@@ -50,6 +55,8 @@ public class EvolutionResource {
   @Inject RepositoryRepository repositoryRepository;
 
   @Inject TagRepository tagRepository;
+
+  @Inject FilteredCommitMetricsService filteredCommitMetricsService;
 
   @GET
   @Produces(MediaType.APPLICATION_JSON)
@@ -118,6 +125,36 @@ public class EvolutionResource {
             .toList();
 
     return new CommitTreeDto(repositoryName, branches, repository.getRemoteUrl());
+  }
+
+  /**
+   * Accumulated metrics of the repository's commits over only the files the given inclusion and
+   * exclusion expressions of the entity filter keep, by commit hash. Commits whose files are not
+   * all analyzed yet are left out, as their metrics are pending.
+   */
+  @POST
+  @Path("/commit-tree/{repositoryName}/metrics")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  public Map<String, FilteredCommitMetricsDto> postFilteredCommitMetrics(
+      @RestPath final String landscapeToken,
+      @RestPath final String repositoryName,
+      final CommitMetricsFilterRequest request) {
+    final Session session = sessionFactory.openSession();
+    if (repositoryRepository
+        .findRepositoryByNameAndLandscapeToken(session, repositoryName, landscapeToken)
+        .isEmpty()) {
+      throw new NotFoundException(
+          "The requested repository does not exist in the database for the given landscape"
+              + " token.");
+    }
+
+    return filteredCommitMetricsService.computeTotals(
+        session,
+        landscapeToken,
+        repositoryName,
+        request == null ? List.of() : request.inclusionExpressions(),
+        request == null ? List.of() : request.exclusionExpressions());
   }
 
   private static void populateBranchMappings(

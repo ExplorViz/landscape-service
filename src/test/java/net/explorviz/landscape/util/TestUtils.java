@@ -8,6 +8,7 @@ import java.util.Map;
 import net.explorviz.landscape.repository.CommitFileRevisionCache;
 import net.explorviz.landscape.repository.DirectoryIdCache;
 import net.explorviz.landscape.repository.FileRevisionIdCache;
+import net.explorviz.landscape.repository.FilteredCommitMetricsService;
 import net.explorviz.landscape.repository.PendingMetricsCommitTracker;
 import net.explorviz.landscape.repository.StaticStructureCache;
 import org.neo4j.ogm.model.Result;
@@ -63,6 +64,10 @@ public class TestUtils {
       final var structureCache = container.instance(StaticStructureCache.class);
       if (structureCache.isAvailable()) {
         structureCache.get().invalidateAll();
+      }
+      final var filteredMetrics = container.instance(FilteredCommitMetricsService.class);
+      if (filteredMetrics.isAvailable()) {
+        filteredMetrics.get().invalidateAll();
       }
     }
   }
