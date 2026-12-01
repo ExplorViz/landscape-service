@@ -1,5 +1,6 @@
 package net.explorviz.landscape.api.v3.model.landscape;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
@@ -23,7 +24,9 @@ import net.explorviz.landscape.proto.Language;
  *     determined
  * @param metrics Metrics for this unit, i.e. numerical measurements gathered through analysis, such
  *     as cyclomatic complexity or lines of code
- * @param fileHash Git blob hash of the file revision, when available from static analysis
+ * @param fileHash Git blob hash of the file revision, when available from static analysis. Only
+ *     used to compare the files of two commits and not part of the response: no client reads it,
+ *     and as hashes do not compress, it took a third of the bytes of a large landscape
  */
 @RegisterForReflection
 public record BuildingDto(
@@ -32,7 +35,7 @@ public record BuildingDto(
     @JsonInclude(Include.NON_NULL) String parentDistrictId,
     @JsonInclude(Include.NON_NULL) String language,
     @JsonInclude(Include.NON_EMPTY) Map<String, MetricValue> metrics,
-    @JsonInclude(Include.NON_NULL) String fileHash) {
+    @JsonIgnore String fileHash) {
 
   public BuildingDto(
       final FlatBaseModel flatBaseModel,

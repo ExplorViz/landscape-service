@@ -193,6 +193,16 @@ class StaticStructureCachingTest {
   }
 
   @Test
+  void theHashOfAFileIsNotSent() {
+    persistFile("src/File1.java", "hash1", 42d);
+
+    final Map<String, Object> building = building(structure("commit1"), "File1.java");
+
+    assertNotNull(building.get("metrics"));
+    assertNull(building.get("fileHash"));
+  }
+
+  @Test
   void fileDataOfACommitIsSeenByTheNextRequest() {
     assertNull(building(structure("commit1"), "File1.java").get("metrics"));
 
