@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import io.quarkus.arc.Arc;
 import java.util.List;
 import java.util.Map;
+import net.explorviz.landscape.messaging.telemetry.KnownTelemetryEntities;
 import net.explorviz.landscape.repository.CommitFileRevisionCache;
 import net.explorviz.landscape.repository.DirectoryIdCache;
 import net.explorviz.landscape.repository.FileRevisionIdCache;
@@ -68,6 +69,10 @@ public class TestUtils {
       final var filteredMetrics = container.instance(FilteredCommitMetricsService.class);
       if (filteredMetrics.isAvailable()) {
         filteredMetrics.get().invalidateAll();
+      }
+      final var knownEntities = container.instance(KnownTelemetryEntities.class);
+      if (knownEntities.isAvailable()) {
+        knownEntities.get().clear();
       }
     }
   }

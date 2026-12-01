@@ -1,7 +1,7 @@
 package net.explorviz.landscape.messaging.telemetry;
 
+import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
-import io.opentelemetry.instrumentation.annotations.WithSpan;
 import io.quarkus.logging.Log;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -36,6 +36,8 @@ public class TelemetryConsumer {
 
   @Inject StaticStructureCache staticStructureCache;
 
+  @Inject KnownTelemetryEntities knownEntities;
+
   private static final Map<EntityDescriptorCase, TelemetryHandler> DESCRIPTOR_TO_HANDLER =
       new EnumMap<>(EntityDescriptorCase.class);
 
@@ -59,9 +61,11 @@ public class TelemetryConsumer {
     DESCRIPTOR_TO_HANDLER.put(EntityDescriptorCase.GENERIC_ENTITY_DESCRIPTOR, genericHandler);
   }
 
+  // Deliberately without a span: a span is telemetry, for which the collector sends an entity that
+  // arrives here in turn. A span for every message would thus keep the topic busy forever. The
+  // handlers have a span for the entities that are written.
   @Blocking
   @Incoming("telemetry-entities")
-  @WithSpan
   public void consume(final byte[] bytes) {
     if (demoMode.isEnabled()) {
       return;
@@ -71,6 +75,12 @@ public class TelemetryConsumer {
       entity = TelemetryEntity.parseFrom(bytes);
     } catch (InvalidProtocolBufferException e) {
       Log.error("Invalid protocol buffer", e);
+      return;
+    }
+
+    // Most messages repeat an entity that was written a moment ago: nothing to do for those.
+    final ByteString entityBytes = ByteString.copyFrom(bytes);
+    if (!knownEntities.rememberIfUnknown(entity.getLandscapeTokenId(), entityBytes)) {
       return;
     }
 
@@ -85,6 +95,7 @@ public class TelemetryConsumer {
       handler.saveEntity(session, entity);
       tx.commit();
     } catch (Exception e) {
+      knownEntities.forget(entity.getLandscapeTokenId(), entityBytes);
       Log.error("Failed to process telemetry entity: " + entity, e);
     } finally {
       // Runtime data reaches into the static structure: it adds applications (cities) and sets

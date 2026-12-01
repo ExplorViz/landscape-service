@@ -3,6 +3,7 @@ package net.explorviz.landscape.messaging.service;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import net.explorviz.landscape.messaging.telemetry.KnownTelemetryEntities;
 import net.explorviz.landscape.repository.DirectoryIdCache;
 import net.explorviz.landscape.repository.FilteredCommitMetricsService;
 import net.explorviz.landscape.repository.LandscapeRepository;
@@ -24,6 +25,8 @@ public class LandscapeDeletionService {
 
   @Inject FilteredCommitMetricsService filteredCommitMetricsService;
 
+  @Inject KnownTelemetryEntities knownTelemetryEntities;
+
   @Inject SessionFactory sessionFactory;
 
   public void deleteLandscapeData(final String landscapeTokenId) {
@@ -43,6 +46,8 @@ public class LandscapeDeletionService {
       // Also after a failure, as the batches deleted until then are gone.
       staticStructureCache.invalidate(landscapeTokenId);
       filteredCommitMetricsService.invalidate(landscapeTokenId);
+      // Telemetry that arrives from now on has to create its entities again.
+      knownTelemetryEntities.forgetLandscape(landscapeTokenId);
     }
   }
 }
