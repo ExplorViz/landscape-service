@@ -85,6 +85,8 @@ public class TelemetryConsumer {
     }
 
     final Session session = sessionFactory.openSession();
+    // Whether the graph may be different afterwards, which is not known if writing fails.
+    boolean changed = true;
 
     try (Transaction tx = session.beginTransaction()) {
       final TelemetryHandler handler = DESCRIPTOR_TO_HANDLER.get(entity.getEntityDescriptorCase());
@@ -92,15 +94,20 @@ public class TelemetryConsumer {
         throw new IllegalStateException(
             "Unhandled entity descriptor type: " + entity.getEntityDescriptorCase());
       }
-      handler.saveEntity(session, entity);
+      final boolean written = handler.saveEntity(session, entity);
       tx.commit();
+      changed = written;
     } catch (Exception e) {
       knownEntities.forget(entity.getLandscapeTokenId(), entityBytes);
       Log.error("Failed to process telemetry entity: " + entity, e);
     } finally {
       // Runtime data reaches into the static structure: it adds applications (cities) and sets
-      // the telemetry keys of the files of a commit.
-      staticStructureCache.invalidate(entity.getLandscapeTokenId());
+      // the telemetry keys of the files of a commit. An entity that is written again once it is
+      // no longer remembered mostly leaves the graph as it is, though, and the kept responses
+      // with it.
+      if (changed) {
+        staticStructureCache.invalidate(entity.getLandscapeTokenId());
+      }
     }
   }
 }

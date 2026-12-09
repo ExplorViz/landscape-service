@@ -1,6 +1,5 @@
 package net.explorviz.landscape.messaging.telemetry.handler;
 
-import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
 import io.quarkus.logging.Log;
@@ -11,7 +10,6 @@ import java.util.Map;
 import net.explorviz.landscape.ogm.http.HttpClient;
 import net.explorviz.landscape.proto.HttpClientDescriptor;
 import net.explorviz.landscape.proto.TelemetryEntity;
-import net.explorviz.landscape.util.otel.SpanFactory;
 import org.neo4j.ogm.session.Session;
 
 /**
@@ -25,7 +23,7 @@ public final class HttpClientTelemetryHandler implements TelemetryHandler {
 
   @Override
   @WithSpan
-  public void saveEntity(final Session session, final TelemetryEntity entity) {
+  public boolean saveEntity(final Session session, final TelemetryEntity entity) {
     if (!entity.hasHttpClientDescriptor()) {
       throw new IllegalArgumentException("HTTP client descriptor is required");
     }
@@ -33,19 +31,20 @@ public final class HttpClientTelemetryHandler implements TelemetryHandler {
     final HttpClientDescriptor descriptor = entity.getHttpClientDescriptor();
 
     if (entity.hasGitCommitHash() && !entity.getGitCommitHash().isEmpty()) {
-      final boolean success = ensureClientPathForCommit(session, entity, descriptor);
-      if (success) {
-        return;
+      final TelemetryWrite forCommit = ensureClientPathForCommit(session, entity, descriptor);
+      if (forCommit.found()) {
+        return forCommit.changed();
       }
       Log.debugf(
           "Could not create HTTP client entity for commit %s, creating runtime entity instead",
           entity.getGitCommitHash());
     }
 
-    final boolean success = ensureClientPath(session, entity, descriptor);
-    if (!success) {
+    final TelemetryWrite write = ensureClientPath(session, entity, descriptor);
+    if (!write.found()) {
       Log.errorf("Failed to create runtime HTTP client entity");
     }
+    return write.changed();
   }
 
   /**
@@ -55,7 +54,7 @@ public final class HttpClientTelemetryHandler implements TelemetryHandler {
    * remaining missing nodes along the path are created. For the client node, a telemetry key is set
    * regardless of whether the node previously existed.
    */
-  private boolean ensureClientPathForCommit(
+  private TelemetryWrite ensureClientPathForCommit(
       final Session session, final TelemetryEntity entity, final HttpClientDescriptor descriptor) {
 
     final String query =
@@ -67,7 +66,8 @@ public final class HttpClientTelemetryHandler implements TelemetryHandler {
         MERGE (a)-[:CONTAINS]->(sc:Scope {name: $scopeName})
         MERGE (sc)-[:CONTAINS]->(c:HTTPClient)<-[:CONTAINS]-(commit)
 
-        SET c.telemetryKey = $telemetryKey
+        FOREACH (ignored IN CASE WHEN c.telemetryKey = $telemetryKey THEN [] ELSE [1] END |
+          SET c.telemetryKey = $telemetryKey)
         RETURN c;
         """;
 
@@ -80,11 +80,7 @@ public final class HttpClientTelemetryHandler implements TelemetryHandler {
             "name", HttpClient.DISPLAY_NAME,
             "telemetryKey", descriptor.getTelemetryKey());
 
-    final Span span = SpanFactory.startNeo4jSpan(tracer, "MERGE", query, params);
-    final HttpClient result = session.queryForObject(HttpClient.class, query, params);
-    span.end();
-
-    return result != null;
+    return TelemetryWrite.run(session, tracer, "MERGE", query, params);
   }
 
   /**
@@ -93,7 +89,7 @@ public final class HttpClientTelemetryHandler implements TelemetryHandler {
    * any commit. All missing nodes along the path are created. For the client node, a telemetry key
    * is set regardless of whether the node previously existed.
    */
-  private boolean ensureClientPath(
+  private TelemetryWrite ensureClientPath(
       final Session session, final TelemetryEntity entity, final HttpClientDescriptor descriptor) {
 
     final String query =
@@ -112,7 +108,8 @@ public final class HttpClientTelemetryHandler implements TelemetryHandler {
         MATCH (sc)-[:CONTAINS]->(c:HTTPClient {name: $name})
         WHERE NOT (:Commit)-[:CONTAINS]->(c)
 
-        SET c.telemetryKey = $telemetryKey
+        FOREACH (ignored IN CASE WHEN c.telemetryKey = $telemetryKey THEN [] ELSE [1] END |
+          SET c.telemetryKey = $telemetryKey)
 
         RETURN c;
         """;
@@ -126,10 +123,6 @@ public final class HttpClientTelemetryHandler implements TelemetryHandler {
             "name", HttpClient.DISPLAY_NAME,
             "telemetryKey", descriptor.getTelemetryKey());
 
-    final Span span = SpanFactory.startNeo4jSpan(tracer, "MERGE", query, params);
-    final HttpClient result = session.queryForObject(HttpClient.class, query, params);
-    span.end();
-
-    return result != null;
+    return TelemetryWrite.run(session, tracer, "MERGE", query, params);
   }
 }
