@@ -19,11 +19,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.explorviz.landscape.ogm.Commit;
+import net.explorviz.landscape.ogm.Dependency;
 import net.explorviz.landscape.ogm.FileRevision;
+import net.explorviz.landscape.proto.AiCategory;
+import net.explorviz.landscape.proto.AiLibraryData;
 import net.explorviz.landscape.proto.ClassData;
 import net.explorviz.landscape.proto.ClassType;
 import net.explorviz.landscape.proto.CommitData;
 import net.explorviz.landscape.proto.CommitService;
+import net.explorviz.landscape.proto.DependencyData;
 import net.explorviz.landscape.proto.FieldData;
 import net.explorviz.landscape.proto.FileData;
 import net.explorviz.landscape.proto.FileDataService;
@@ -1608,6 +1612,74 @@ class FileDataServiceTest {
     assertTrue(commit.isHasAccumulatedMetrics());
     assertEquals(140d, commit.getMetrics().get("lineCount"));
     assertEquals(2d, commit.getMetrics().get("fileCount"));
+  }
+
+  @Test
+  void testPersistFileCreatesDependencyNodes() {
+    final String filePath = "requirements.txt";
+    final String fileHash = "requirements1";
+    persistCommitAddingFile("commit-deps", null, 1, filePath, fileHash);
+
+    fileDataService
+        .persistFile(
+            FileData.newBuilder()
+                .setLandscapeToken(landscapeToken)
+                .setRepositoryName(repoName)
+                .setFileHash(fileHash)
+                .setFilePath(filePath)
+                .setLanguage(Language.PLAINTEXT)
+                .addDependencies(
+                    DependencyData.newBuilder()
+                        .setName("langchain-openai")
+                        .setVersionSpecifier("==0.2.0")
+                        .addExtras("dev")
+                        .setLine(2)
+                        .setAiLibrary(
+                            AiLibraryData.newBuilder()
+                                .setName("LangChain")
+                                .setCategory(AiCategory.LLM_FRAMEWORK)))
+                .addDependencies(
+                    DependencyData.newBuilder()
+                        .setName("flask")
+                        .setVersionSpecifier(">=3.0")
+                        .setMarker("python_version >= \"3.10\"")
+                        .setLine(3))
+                .build())
+        .await()
+        .atMost(Duration.ofSeconds(GRPC_AWAIT_SECONDS));
+
+    final Map<String, Object> langchain =
+        session
+            .query(
+                """
+                MATCH (:FileRevision {hash: $hash})-[:CONTAINS]->(d:Dependency {name: $name})
+                RETURN d.versionSpecifier AS versionSpecifier, d.line AS line,
+                       d.aiLibrary AS aiLibrary, d.aiCategory AS aiCategory
+                """,
+                Map.of("hash", fileHash, "name", "langchain-openai"))
+            .queryResults()
+            .iterator()
+            .next();
+    assertEquals("==0.2.0", langchain.get("versionSpecifier"));
+    assertEquals(2L, ((Number) langchain.get("line")).longValue());
+    assertEquals("LangChain", langchain.get("aiLibrary"));
+    assertEquals("LLM_FRAMEWORK", langchain.get("aiCategory"));
+
+    session.clear();
+    final Long fileRevisionId =
+        session.queryForObject(
+            Long.class,
+            "MATCH (f:FileRevision {hash: $hash}) RETURN id(f)",
+            Map.of("hash", fileHash));
+    final List<Dependency> dependencies =
+        List.copyOf(session.load(FileRevision.class, fileRevisionId, 1).getDependencies());
+    assertEquals(2, dependencies.size());
+    assertEquals("langchain-openai", dependencies.get(0).getName());
+    assertEquals(List.of("dev"), dependencies.get(0).getExtras());
+    assertEquals("flask", dependencies.get(1).getName());
+    assertEquals("python_version >= \"3.10\"", dependencies.get(1).getMarker());
+    assertEquals(null, dependencies.get(1).getAiLibrary());
+    assertEquals(null, dependencies.get(1).getAiCategory());
   }
 
   @Test

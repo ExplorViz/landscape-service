@@ -5,9 +5,11 @@ import java.util.List;
 import java.util.stream.Collectors;
 import net.explorviz.landscape.api.v3.model.FileDetailedDto;
 import net.explorviz.landscape.api.v3.model.FileDetailedDto.ClazzDto;
+import net.explorviz.landscape.api.v3.model.FileDetailedDto.DependencyDto;
 import net.explorviz.landscape.api.v3.model.FileDetailedDto.FieldDto;
 import net.explorviz.landscape.api.v3.model.FileDetailedDto.FunctionDto;
 import net.explorviz.landscape.ogm.Clazz;
+import net.explorviz.landscape.ogm.Dependency;
 import net.explorviz.landscape.ogm.Field;
 import net.explorviz.landscape.ogm.FileRevision;
 import net.explorviz.landscape.ogm.Function;
@@ -42,7 +44,21 @@ public class FileDetailedMapper {
         fileRevision.getMetrics(),
         fileRevision.getClasses().stream().map(this::mapClazz).collect(Collectors.toList()),
         fileRevision.getFunctions().stream().map(this::mapFunction).collect(Collectors.toList()),
-        fileUrl);
+        fileUrl,
+        fileRevision.getDependencies().stream()
+            .map(this::mapDependency)
+            .collect(Collectors.toList()));
+  }
+
+  private DependencyDto mapDependency(final Dependency dependency) {
+    return new DependencyDto(
+        dependency.getName(),
+        dependency.getVersionSpecifier(),
+        dependency.getExtras(),
+        dependency.getMarker(),
+        dependency.getLine(),
+        dependency.getAiLibrary(),
+        dependency.getAiCategory());
   }
 
   private ClazzDto mapClazz(final Clazz clazz) {

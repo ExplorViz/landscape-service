@@ -28,6 +28,7 @@ For development instructions, continue reading below. If you just want to run Ex
     - [Branch](#branch)
     - [Clazz](#clazz)
     - [Commit](#commit)
+    - [Dependency](#dependency)
     - [Directory](#directory)
     - [Field](#field)
     - [FileRevision](#filerevision)
@@ -167,6 +168,22 @@ The tests are also run as part of the git pre-commit hook.
 | author     | String   |
 | authorDate | Instant  |
 | commitDate | Instant  |
+
+### Dependency
+
+A package declared in a dependency manifest such as `requirements.txt`, contained in the manifest's `FileRevision` via `CONTAINS`.
+`aiLibrary` and `aiCategory` are only set for packages the code-analyzer classified as AI libraries.
+
+|      Field       |        Type        |
+|------------------|--------------------|
+| **id**           | **Long**           |
+| name             | String             |
+| versionSpecifier | String             |
+| extras           | List&lt;String&gt; |
+| marker           | String             |
+| line             | int                |
+| aiLibrary        | String             |
+| aiCategory       | String             |
 
 ### Directory
 

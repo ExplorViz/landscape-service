@@ -16,7 +16,7 @@ import org.neo4j.ogm.session.Session;
  * UNWIND} Cypher queries — one query per node type — rather than relying on OGM's per-entity
  * cascade save.
  *
- * <p>For a batch of N files, this produces O(8) bolt round-trips regardless of N or nesting depth,
+ * <p>For a batch of N files, this produces O(9) bolt round-trips regardless of N or nesting depth,
  * compared with the OGM approach's O(12 × N) round-trips. Orchestration is split across {@link
  * ClassNodeBatchWriter} and {@link ChildNodeBatchWriter} to keep each class focused.
  *
@@ -79,11 +79,15 @@ public class FileDataBatchWriter {
     childNodeWriter.createAllParameters(session, allPending, files, functionIds);
     final long createAllParametersMs = elapsedMillis(stepStart);
 
+    stepStart = System.nanoTime();
+    childNodeWriter.createDependencies(session, files, fileRevIds);
+    final long createDependenciesMs = elapsedMillis(stepStart);
+
     Log.infof(
         "persistBatch(%d files): lookupFileRevisions=%dms, validateAllFilesFound=%dms, "
             + "updateFileRevisions=%dms, collectAllClasses=%dms, createClasses=%dms, "
             + "createFields=%dms, createClassFunctions=%dms, createFileRevFunctions=%dms, "
-            + "createAllParameters=%dms, total=%dms",
+            + "createAllParameters=%dms, createDependencies=%dms, total=%dms",
         files.size(),
         lookupFileRevisionsMs,
         validateAllFilesFoundMs,
@@ -94,6 +98,7 @@ public class FileDataBatchWriter {
         createClassFunctionsMs,
         createFileRevFunctionsMs,
         createAllParametersMs,
+        createDependenciesMs,
         elapsedMillis(batchStart));
   }
 

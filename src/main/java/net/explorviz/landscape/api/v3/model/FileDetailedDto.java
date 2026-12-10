@@ -16,7 +16,8 @@ public record FileDetailedDto(
     Map<String, Double> metrics,
     List<ClazzDto> classes,
     List<FunctionDto> functions,
-    String fileUrl) {
+    String fileUrl,
+    List<DependencyDto> dependencies) {
   @RegisterForReflection
   public record ClazzDto(
       String name,
@@ -32,4 +33,15 @@ public record FileDetailedDto(
 
   @RegisterForReflection
   public record FieldDto(String name, String type) {}
+
+  /** A declared package; {@code aiLibrary} and {@code aiCategory} are null for non-AI packages. */
+  @RegisterForReflection
+  public record DependencyDto(
+      String name,
+      String versionSpecifier,
+      List<String> extras,
+      String marker,
+      int line,
+      String aiLibrary,
+      String aiCategory) {}
 }

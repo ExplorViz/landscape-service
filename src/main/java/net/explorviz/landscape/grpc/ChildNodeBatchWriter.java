@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import net.explorviz.landscape.proto.DependencyData;
 import net.explorviz.landscape.proto.FieldData;
 import net.explorviz.landscape.proto.FileData;
 import net.explorviz.landscape.proto.FunctionData;
@@ -13,8 +14,8 @@ import net.explorviz.landscape.proto.ParameterData;
 import org.neo4j.ogm.session.Session;
 
 /**
- * Creates {@code Field}, {@code Function}, and {@code Parameter} nodes for a batch of files using
- * UNWIND Cypher — one query per node type.
+ * Creates {@code Field}, {@code Function}, {@code Parameter}, and {@code Dependency} nodes for a
+ * batch of files using UNWIND Cypher — one query per node type.
  */
 @ApplicationScoped
 public class ChildNodeBatchWriter {
@@ -44,6 +45,14 @@ public class ChildNodeBatchWriter {
       MATCH (parent) WHERE id(parent) = row.parentId
       CREATE (parent)-[:CONTAINS]->(p:Parameter {name: row.name, type: row.type})
       SET p.modifiers = row.modifiers
+      """;
+
+  private static final String CREATE_DEPENDENCIES =
+      """
+      UNWIND $rows AS row
+      MATCH (parent) WHERE id(parent) = row.parentId
+      CREATE (parent)-[:CONTAINS]->(d:Dependency {name: row.name})
+      SET d += row.props
       """;
 
   // ── Fields ────────────────────────────────────────────────────────────────
@@ -181,7 +190,41 @@ public class ChildNodeBatchWriter {
     }
   }
 
+  // ── Dependencies ──────────────────────────────────────────────────────────
+
+  void createDependencies(
+      final Session session, final List<FileData> files, final Map<String, Long> fileRevIds) {
+    final List<Map<String, Object>> rows = new ArrayList<>();
+    for (final FileData file : files) {
+      final long parentId = fileRevIds.get(FileDataBatchWriter.makeBatchKey(file));
+      for (final DependencyData dependency : file.getDependenciesList()) {
+        final Map<String, Object> row = new LinkedHashMap<>();
+        row.put("parentId", parentId);
+        row.put("name", dependency.getName());
+        row.put("props", buildDependencyProps(dependency));
+        rows.add(row);
+      }
+    }
+    for (final List<Map<String, Object>> chunk :
+        FileDataBatchWriter.partition(rows, fileDataInsertProperties.getChunkSize())) {
+      session.query(CREATE_DEPENDENCIES, Map.of("rows", chunk));
+    }
+  }
+
   // ── Row / property builders ───────────────────────────────────────────────
+
+  private static Map<String, Object> buildDependencyProps(final DependencyData dependency) {
+    final Map<String, Object> props = new LinkedHashMap<>();
+    props.put("versionSpecifier", dependency.getVersionSpecifier());
+    props.put("extras", dependency.getExtrasList());
+    props.put("marker", dependency.getMarker());
+    props.put("line", dependency.getLine());
+    if (dependency.hasAiLibrary()) {
+      props.put("aiLibrary", dependency.getAiLibrary().getName());
+      props.put("aiCategory", dependency.getAiLibrary().getCategory().name());
+    }
+    return props;
+  }
 
   private static Map<String, Object> buildFuncRow(
       final String batchKey, final long parentId, final FunctionData fn) {
