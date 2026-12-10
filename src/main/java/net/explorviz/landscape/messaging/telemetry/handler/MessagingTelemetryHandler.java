@@ -1,6 +1,5 @@
 package net.explorviz.landscape.messaging.telemetry.handler;
 
-import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
 import io.quarkus.logging.Log;
@@ -8,10 +7,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.Serializable;
 import java.util.Map;
-import net.explorviz.landscape.ogm.messaging.MessagingDestination;
 import net.explorviz.landscape.proto.MessagingDescriptor;
 import net.explorviz.landscape.proto.TelemetryEntity;
-import net.explorviz.landscape.util.otel.SpanFactory;
 import org.neo4j.ogm.session.Session;
 
 /**
@@ -25,7 +22,7 @@ public final class MessagingTelemetryHandler implements TelemetryHandler {
 
   @Override
   @WithSpan
-  public void saveEntity(final Session session, final TelemetryEntity entity) {
+  public boolean saveEntity(final Session session, final TelemetryEntity entity) {
     if (!entity.hasMessagingDescriptor()) {
       throw new IllegalArgumentException("Messaging descriptor is required");
     }
@@ -33,19 +30,21 @@ public final class MessagingTelemetryHandler implements TelemetryHandler {
     final MessagingDescriptor descriptor = entity.getMessagingDescriptor();
 
     if (entity.hasGitCommitHash() && !entity.getGitCommitHash().isEmpty()) {
-      final boolean success = ensureMessagingDestinationPathForCommit(session, entity, descriptor);
-      if (success) {
-        return;
+      final TelemetryWrite forCommit =
+          ensureMessagingDestinationPathForCommit(session, entity, descriptor);
+      if (forCommit.found()) {
+        return forCommit.changed();
       }
       Log.debugf(
           "Could not create messaging entity for commit %s, creating runtime entity instead",
           entity.getGitCommitHash());
     }
 
-    final boolean success = ensureMessagingDestinationPath(session, entity, descriptor);
-    if (!success) {
+    final TelemetryWrite write = ensureMessagingDestinationPath(session, entity, descriptor);
+    if (!write.found()) {
       Log.errorf("Failed to create runtime messaging entity");
     }
+    return write.changed();
   }
 
   /**
@@ -55,7 +54,7 @@ public final class MessagingTelemetryHandler implements TelemetryHandler {
    * repository. All remaining missing nodes along the path are created. For the messaging
    * destination node, a telemetry key is set regardless of whether the node previously existed.
    */
-  private boolean ensureMessagingDestinationPathForCommit(
+  private TelemetryWrite ensureMessagingDestinationPathForCommit(
       final Session session, final TelemetryEntity entity, final MessagingDescriptor descriptor) {
 
     final String query =
@@ -67,7 +66,8 @@ public final class MessagingTelemetryHandler implements TelemetryHandler {
         MERGE (sys)
           -[:CONTAINS]->(dest:MessagingDestination {name: $destinationName})
           <-[:CONTAINS]-(commit)
-        SET dest.telemetryKey = $telemetryKey
+        FOREACH (ignored IN CASE WHEN dest.telemetryKey = $telemetryKey THEN [] ELSE [1] END |
+          SET dest.telemetryKey = $telemetryKey)
 
         RETURN dest;
         """;
@@ -80,12 +80,7 @@ public final class MessagingTelemetryHandler implements TelemetryHandler {
             "telemetryKey", descriptor.getTelemetryKey(),
             "destinationName", descriptor.getDestinationName());
 
-    final Span span = SpanFactory.startNeo4jSpan(tracer, "MERGE", query, params);
-    final MessagingDestination result =
-        session.queryForObject(MessagingDestination.class, query, params);
-    span.end();
-
-    return result != null;
+    return TelemetryWrite.run(session, tracer, "MERGE", query, params);
   }
 
   /**
@@ -94,7 +89,7 @@ public final class MessagingTelemetryHandler implements TelemetryHandler {
    * be contained in any commit. All missing nodes along the path are created. For the destination,
    * a telemetry key is set regardless of whether the node previously existed.
    */
-  private boolean ensureMessagingDestinationPath(
+  private TelemetryWrite ensureMessagingDestinationPath(
       final Session session, final TelemetryEntity entity, final MessagingDescriptor descriptor) {
 
     final String query =
@@ -112,7 +107,8 @@ public final class MessagingTelemetryHandler implements TelemetryHandler {
         }
         MATCH (sys)-[:CONTAINS]->(dest:MessagingDestination {name: $destinationName})
         WHERE NOT (:Commit)-[:CONTAINS]->(dest)
-        SET dest.telemetryKey = $telemetryKey
+        FOREACH (ignored IN CASE WHEN dest.telemetryKey = $telemetryKey THEN [] ELSE [1] END |
+          SET dest.telemetryKey = $telemetryKey)
 
         RETURN dest;
         """;
@@ -125,11 +121,6 @@ public final class MessagingTelemetryHandler implements TelemetryHandler {
             "telemetryKey", descriptor.getTelemetryKey(),
             "destinationName", descriptor.getDestinationName());
 
-    final Span span = SpanFactory.startNeo4jSpan(tracer, "MERGE", query, params);
-    final MessagingDestination result =
-        session.queryForObject(MessagingDestination.class, query, params);
-    span.end();
-
-    return result != null;
+    return TelemetryWrite.run(session, tracer, "MERGE", query, params);
   }
 }

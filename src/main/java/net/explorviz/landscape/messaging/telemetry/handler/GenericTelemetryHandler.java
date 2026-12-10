@@ -1,6 +1,5 @@
 package net.explorviz.landscape.messaging.telemetry.handler;
 
-import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
 import io.quarkus.logging.Log;
@@ -8,10 +7,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.Serializable;
 import java.util.Map;
-import net.explorviz.landscape.ogm.otel.GenericTelemetryEntity;
 import net.explorviz.landscape.proto.GenericEntityDescriptor;
 import net.explorviz.landscape.proto.TelemetryEntity;
-import net.explorviz.landscape.util.otel.SpanFactory;
 import org.neo4j.ogm.session.Session;
 
 /**
@@ -25,7 +22,7 @@ public final class GenericTelemetryHandler implements TelemetryHandler {
 
   @Override
   @WithSpan
-  public void saveEntity(final Session session, final TelemetryEntity entity) {
+  public boolean saveEntity(final Session session, final TelemetryEntity entity) {
     if (!entity.hasGenericEntityDescriptor()) {
       throw new IllegalArgumentException("Generic descriptor is required");
     }
@@ -33,19 +30,20 @@ public final class GenericTelemetryHandler implements TelemetryHandler {
     final GenericEntityDescriptor descriptor = entity.getGenericEntityDescriptor();
 
     if (entity.hasGitCommitHash() && !entity.getGitCommitHash().isEmpty()) {
-      final boolean success = ensureEntityPathForCommit(session, entity, descriptor);
-      if (success) {
-        return;
+      final TelemetryWrite forCommit = ensureEntityPathForCommit(session, entity, descriptor);
+      if (forCommit.found()) {
+        return forCommit.changed();
       }
       Log.debugf(
           "Could not create generic entity for commit %s, creating runtime entity instead",
           entity.getGitCommitHash());
     }
 
-    final boolean success = ensureEntityPath(session, entity, descriptor);
-    if (!success) {
+    final TelemetryWrite write = ensureEntityPath(session, entity, descriptor);
+    if (!write.found()) {
       Log.errorf("Failed to create generic entity");
     }
+    return write.changed();
   }
 
   /**
@@ -54,7 +52,7 @@ public final class GenericTelemetryHandler implements TelemetryHandler {
    * any commit. All missing nodes along the path are created. For the endpoint, a telemetry key is
    * set regardless of whether the node previously existed.
    */
-  private boolean ensureEntityPath(
+  private TelemetryWrite ensureEntityPath(
       final Session session,
       final TelemetryEntity entity,
       final GenericEntityDescriptor descriptor) {
@@ -75,7 +73,8 @@ public final class GenericTelemetryHandler implements TelemetryHandler {
         MATCH (sc)-[:CONTAINS]->(e:GenericTelemetryEntity {name: $name})
         WHERE NOT (:Commit)-[:CONTAINS]->(e)
 
-        SET e.telemetryKey = $telemetryKey
+        FOREACH (ignored IN CASE WHEN e.telemetryKey = $telemetryKey THEN [] ELSE [1] END |
+          SET e.telemetryKey = $telemetryKey)
 
         RETURN e;
         """;
@@ -89,12 +88,7 @@ public final class GenericTelemetryHandler implements TelemetryHandler {
             "name", descriptor.getName(),
             "telemetryKey", descriptor.getTelemetryKey());
 
-    final Span span = SpanFactory.startNeo4jSpan(tracer, "MERGE", query, params);
-    final GenericTelemetryEntity result =
-        session.queryForObject(GenericTelemetryEntity.class, query, params);
-    span.end();
-
-    return result != null;
+    return TelemetryWrite.run(session, tracer, "MERGE", query, params);
   }
 
   /**
@@ -104,7 +98,7 @@ public final class GenericTelemetryHandler implements TelemetryHandler {
    * All remaining missing nodes along the path are created. For the entity node, a telemetry key is
    * set regardless of whether the node previously existed.
    */
-  private boolean ensureEntityPathForCommit(
+  private TelemetryWrite ensureEntityPathForCommit(
       final Session session,
       final TelemetryEntity entity,
       final GenericEntityDescriptor descriptor) {
@@ -118,7 +112,8 @@ public final class GenericTelemetryHandler implements TelemetryHandler {
         MERGE (app)-[:CONTAINS]->(sc:Scope {name: $scopeName})
         MERGE (sc)-[:CONTAINS]->(e:GenericTelemetryEntity {name: $name})<-[:CONTAINS]-(commit)
 
-        SET e.telemetryKey = $telemetryKey
+        FOREACH (ignored IN CASE WHEN e.telemetryKey = $telemetryKey THEN [] ELSE [1] END |
+          SET e.telemetryKey = $telemetryKey)
 
         RETURN e;
         """;
@@ -132,11 +127,6 @@ public final class GenericTelemetryHandler implements TelemetryHandler {
             "name", descriptor.getName(),
             "telemetryKey", descriptor.getTelemetryKey());
 
-    final Span span = SpanFactory.startNeo4jSpan(tracer, "MERGE", query, params);
-    final GenericTelemetryEntity result =
-        session.queryForObject(GenericTelemetryEntity.class, query, params);
-    span.end();
-
-    return result != null;
+    return TelemetryWrite.run(session, tracer, "MERGE", query, params);
   }
 }

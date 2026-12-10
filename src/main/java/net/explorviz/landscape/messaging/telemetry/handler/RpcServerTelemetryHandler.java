@@ -1,6 +1,5 @@
 package net.explorviz.landscape.messaging.telemetry.handler;
 
-import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
 import io.quarkus.logging.Log;
@@ -8,10 +7,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.Serializable;
 import java.util.Map;
-import net.explorviz.landscape.ogm.rpc.RpcMethod;
 import net.explorviz.landscape.proto.RpcServerDescriptor;
 import net.explorviz.landscape.proto.TelemetryEntity;
-import net.explorviz.landscape.util.otel.SpanFactory;
 import org.neo4j.ogm.session.Session;
 
 /**
@@ -25,7 +22,7 @@ public final class RpcServerTelemetryHandler implements TelemetryHandler {
 
   @Override
   @WithSpan
-  public void saveEntity(final Session session, final TelemetryEntity entity) {
+  public boolean saveEntity(final Session session, final TelemetryEntity entity) {
     if (!entity.hasRpcServerDescriptor()) {
       throw new IllegalArgumentException("RPC server descriptor is required");
     }
@@ -33,21 +30,20 @@ public final class RpcServerTelemetryHandler implements TelemetryHandler {
     final RpcServerDescriptor descriptor = entity.getRpcServerDescriptor();
 
     if (entity.hasGitCommitHash() && !entity.getGitCommitHash().isEmpty()) {
-      final boolean success = ensureMethodPathForCommit(session, entity, descriptor);
-
-      if (success) {
-        return;
+      final TelemetryWrite forCommit = ensureMethodPathForCommit(session, entity, descriptor);
+      if (forCommit.found()) {
+        return forCommit.changed();
       }
       Log.debugf(
           "Could not create RPC server entity for commit %s, creating runtime entity instead",
           entity.getGitCommitHash());
     }
 
-    final boolean success = ensureMethodPath(session, entity, descriptor);
-
-    if (!success) {
+    final TelemetryWrite write = ensureMethodPath(session, entity, descriptor);
+    if (!write.found()) {
       Log.errorf("Failed to create runtime RPC server entity");
     }
+    return write.changed();
   }
 
   /**
@@ -57,7 +53,7 @@ public final class RpcServerTelemetryHandler implements TelemetryHandler {
    * some repository. All remaining missing nodes along the path are created. For the service and
    * method nodes, a telemetry key is set regardless of whether the nodes previously existed.
    */
-  private boolean ensureMethodPathForCommit(
+  private TelemetryWrite ensureMethodPathForCommit(
       final Session session, final TelemetryEntity entity, final RpcServerDescriptor descriptor) {
 
     final String[] servicePath = descriptor.getServiceName().split("\\.");
@@ -77,7 +73,7 @@ public final class RpcServerTelemetryHandler implements TelemetryHandler {
           RETURN sys
         }
 
-        WITH coalesce(sys, sc) AS start
+        WITH commit, coalesce(sys, sc) AS start
 
         // Find longest service path match
         MATCH p = (start)-[:CONTAINS]->*(deepestNode:Scope|RPCSystem|RPCNamespace|RPCService)
@@ -101,14 +97,16 @@ public final class RpcServerTelemetryHandler implements TelemetryHandler {
           WITH last(nodes) AS lastCreated
           REMOVE lastCreated:RPCNamespace
           SET lastCreated:RPCService
-          CREATE (commit)-[:CONTAINS]->(lastCreated)
+          MERGE (commit)-[:CONTAINS]->(lastCreated)
           RETURN lastCreated
         }
         WITH coalesce(lastCreated, deepestNode) AS service
-        SET service.telemetryKey = $serviceTelemetryKey
+        FOREACH (ignored IN CASE WHEN service.telemetryKey = $serviceTelemetryKey THEN [] ELSE [1] END |
+          SET service.telemetryKey = $serviceTelemetryKey)
 
         MERGE (service)-[:CONTAINS]->(m:RPCMethod {name: $methodName})
-        SET m.telemetryKey = $methodTelemetryKey
+        FOREACH (ignored IN CASE WHEN m.telemetryKey = $methodTelemetryKey THEN [] ELSE [1] END |
+          SET m.telemetryKey = $methodTelemetryKey)
 
         RETURN m;
         """;
@@ -125,11 +123,7 @@ public final class RpcServerTelemetryHandler implements TelemetryHandler {
             "methodName", descriptor.getMethodName(),
             "methodTelemetryKey", descriptor.getMethodTelemetryKey());
 
-    final Span span = SpanFactory.startNeo4jSpan(tracer, "MERGE", query, params);
-    final RpcMethod result = session.queryForObject(RpcMethod.class, query, params);
-    span.end();
-
-    return result != null;
+    return TelemetryWrite.run(session, tracer, "MERGE", query, params);
   }
 
   /**
@@ -138,7 +132,7 @@ public final class RpcServerTelemetryHandler implements TelemetryHandler {
    * not be contained in any commit. All missing nodes along the path are created. For the service
    * and method nodes, a telemetry key is set regardless of whether the nodes previously existed.
    */
-  private boolean ensureMethodPath(
+  private TelemetryWrite ensureMethodPath(
       final Session session, final TelemetryEntity entity, final RpcServerDescriptor descriptor) {
 
     final String[] servicePath = descriptor.getServiceName().split("\\.");
@@ -183,10 +177,12 @@ public final class RpcServerTelemetryHandler implements TelemetryHandler {
           RETURN lastCreated
         }
         WITH coalesce(lastCreated, deepestNode) AS service
-        SET service.telemetryKey = $serviceTelemetryKey
+        FOREACH (ignored IN CASE WHEN service.telemetryKey = $serviceTelemetryKey THEN [] ELSE [1] END |
+          SET service.telemetryKey = $serviceTelemetryKey)
 
         MERGE (service)-[:CONTAINS]->(m:RPCMethod {name: $methodName})
-        SET m.telemetryKey = $methodTelemetryKey
+        FOREACH (ignored IN CASE WHEN m.telemetryKey = $methodTelemetryKey THEN [] ELSE [1] END |
+          SET m.telemetryKey = $methodTelemetryKey)
 
         RETURN m;
         """;
@@ -202,10 +198,6 @@ public final class RpcServerTelemetryHandler implements TelemetryHandler {
             "methodTelemetryKey", descriptor.getMethodTelemetryKey(),
             "systemName", descriptor.getSystemName());
 
-    final Span span = SpanFactory.startNeo4jSpan(tracer, "MERGE", query, params);
-    final RpcMethod result = session.queryForObject(RpcMethod.class, query, params);
-    span.end();
-
-    return result != null;
+    return TelemetryWrite.run(session, tracer, "MERGE", query, params);
   }
 }

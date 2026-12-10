@@ -1,6 +1,5 @@
 package net.explorviz.landscape.messaging.telemetry.handler;
 
-import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
 import io.quarkus.logging.Log;
@@ -8,10 +7,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.Serializable;
 import java.util.Map;
-import net.explorviz.landscape.ogm.http.HttpEndpoint;
 import net.explorviz.landscape.proto.HttpServerDescriptor;
 import net.explorviz.landscape.proto.TelemetryEntity;
-import net.explorviz.landscape.util.otel.SpanFactory;
 import org.neo4j.ogm.session.Session;
 
 /**
@@ -25,7 +22,7 @@ public final class HttpServerTelemetryHandler implements TelemetryHandler {
 
   @Override
   @WithSpan
-  public void saveEntity(final Session session, final TelemetryEntity entity) {
+  public boolean saveEntity(final Session session, final TelemetryEntity entity) {
     if (!entity.hasHttpServerDescriptor()) {
       throw new IllegalArgumentException("HTTP server descriptor is required");
     }
@@ -33,19 +30,20 @@ public final class HttpServerTelemetryHandler implements TelemetryHandler {
     final HttpServerDescriptor descriptor = entity.getHttpServerDescriptor();
 
     if (entity.hasGitCommitHash() && !entity.getGitCommitHash().isEmpty()) {
-      final boolean success = ensureEndpointPathForCommit(session, entity, descriptor);
-      if (success) {
-        return;
+      final TelemetryWrite forCommit = ensureEndpointPathForCommit(session, entity, descriptor);
+      if (forCommit.found()) {
+        return forCommit.changed();
       }
       Log.debugf(
           "Could not create HTTP server entity for commit %s, creating runtime entity instead",
           entity.getGitCommitHash());
     }
 
-    final boolean success = ensureEndpointPath(session, entity, descriptor);
-    if (!success) {
+    final TelemetryWrite write = ensureEndpointPath(session, entity, descriptor);
+    if (!write.found()) {
       Log.errorf("Failed to create runtime HTTP server entity");
     }
+    return write.changed();
   }
 
   /**
@@ -56,7 +54,7 @@ public final class HttpServerTelemetryHandler implements TelemetryHandler {
    * is set regardless of whether the node previously existed. The endpoint's supported methods are
    * updated to contain that of the provided entity descriptor.
    */
-  private boolean ensureEndpointPathForCommit(
+  private TelemetryWrite ensureEndpointPathForCommit(
       final Session session, final TelemetryEntity entity, final HttpServerDescriptor descriptor) {
 
     final String query =
@@ -68,9 +66,10 @@ public final class HttpServerTelemetryHandler implements TelemetryHandler {
         MERGE (a)-[:CONTAINS]->(sc:Scope {name: $scopeName})
         MERGE (sc)-[:CONTAINS]->(e:HTTPEndpoint {name: $endpointRoute})<-[:CONTAINS]-(commit)
 
-        SET e.telemetryKey = $endpointTelemetryKey
-        SET e.supportedMethods =
-          [method IN coalesce(e.supportedMethods, []) WHERE method <> $method] + [$method]
+        FOREACH (ignored IN CASE WHEN e.telemetryKey = $endpointTelemetryKey THEN [] ELSE [1] END |
+          SET e.telemetryKey = $endpointTelemetryKey)
+        FOREACH (ignored IN CASE WHEN $method IN coalesce(e.supportedMethods, []) THEN [] ELSE [1] END |
+          SET e.supportedMethods = coalesce(e.supportedMethods, []) + [$method])
 
         RETURN e;
         """;
@@ -85,11 +84,7 @@ public final class HttpServerTelemetryHandler implements TelemetryHandler {
             "endpointTelemetryKey", descriptor.getTelemetryKey(),
             "method", descriptor.getMethod());
 
-    final Span span = SpanFactory.startNeo4jSpan(tracer, "MERGE", query, params);
-    final HttpEndpoint result = session.queryForObject(HttpEndpoint.class, query, params);
-    span.end();
-
-    return result != null;
+    return TelemetryWrite.run(session, tracer, "MERGE", query, params);
   }
 
   /**
@@ -99,7 +94,7 @@ public final class HttpServerTelemetryHandler implements TelemetryHandler {
    * set regardless of whether the node previously existed. The endpoint's supported methods are
    * updated to contain that of the provided entity descriptor.
    */
-  private boolean ensureEndpointPath(
+  private TelemetryWrite ensureEndpointPath(
       final Session session, final TelemetryEntity entity, final HttpServerDescriptor descriptor) {
 
     final String query =
@@ -118,9 +113,10 @@ public final class HttpServerTelemetryHandler implements TelemetryHandler {
         MATCH (sc)-[:CONTAINS]->(e:HTTPEndpoint {name: $endpointRoute})
         WHERE NOT (:Commit)-[:CONTAINS]->(e)
 
-        SET e.telemetryKey = $endpointTelemetryKey
-        SET e.supportedMethods =
-          [method IN coalesce(e.supportedMethods, []) WHERE method <> $method] + [$method]
+        FOREACH (ignored IN CASE WHEN e.telemetryKey = $endpointTelemetryKey THEN [] ELSE [1] END |
+          SET e.telemetryKey = $endpointTelemetryKey)
+        FOREACH (ignored IN CASE WHEN $method IN coalesce(e.supportedMethods, []) THEN [] ELSE [1] END |
+          SET e.supportedMethods = coalesce(e.supportedMethods, []) + [$method])
 
         RETURN e;
         """;
@@ -135,10 +131,6 @@ public final class HttpServerTelemetryHandler implements TelemetryHandler {
             "endpointTelemetryKey", descriptor.getTelemetryKey(),
             "method", descriptor.getMethod());
 
-    final Span span = SpanFactory.startNeo4jSpan(tracer, "MERGE", query, params);
-    final HttpEndpoint result = session.queryForObject(HttpEndpoint.class, query, params);
-    span.end();
-
-    return result != null;
+    return TelemetryWrite.run(session, tracer, "MERGE", query, params);
   }
 }

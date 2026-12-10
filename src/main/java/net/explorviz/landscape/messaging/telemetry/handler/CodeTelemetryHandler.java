@@ -1,6 +1,5 @@
 package net.explorviz.landscape.messaging.telemetry.handler;
 
-import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -8,10 +7,8 @@ import jakarta.inject.Inject;
 import java.io.Serializable;
 import java.util.Locale;
 import java.util.Map;
-import net.explorviz.landscape.ogm.Function;
 import net.explorviz.landscape.proto.CodeDescriptor;
 import net.explorviz.landscape.proto.TelemetryEntity;
-import net.explorviz.landscape.util.otel.SpanFactory;
 import org.neo4j.ogm.session.Session;
 
 /**
@@ -25,7 +22,7 @@ public final class CodeTelemetryHandler implements TelemetryHandler {
 
   @Override
   @WithSpan
-  public void saveEntity(final Session session, final TelemetryEntity entity) {
+  public boolean saveEntity(final Session session, final TelemetryEntity entity) {
     if (!entity.hasCodeDescriptor()) {
       throw new IllegalArgumentException("Code descriptor is required");
     }
@@ -33,14 +30,14 @@ public final class CodeTelemetryHandler implements TelemetryHandler {
     final CodeDescriptor descriptor = entity.getCodeDescriptor();
 
     if (entity.hasGitCommitHash() && !entity.getGitCommitHash().isEmpty()) {
-      final boolean success =
+      final TelemetryWrite existing =
           updateTelemetryKeyForExistingFileAndFunction(session, entity, descriptor);
-      if (success) {
-        return;
+      if (existing.found()) {
+        return existing.changed();
       }
     }
 
-    ensureFunctionPath(session, entity, descriptor);
+    return ensureFunctionPath(session, entity, descriptor);
   }
 
   /**
@@ -50,9 +47,9 @@ public final class CodeTelemetryHandler implements TelemetryHandler {
    * already exist. If a node is found, its telemetry key is set to that of the entity. If no node
    * is found, then no changes to the graph are made.
    *
-   * @return True if the file and function existed and the updates were successful, otherwise false.
+   * @return Whether the file and function existed, and whether a telemetry key was changed.
    */
-  private boolean updateTelemetryKeyForExistingFileAndFunction(
+  private TelemetryWrite updateTelemetryKeyForExistingFileAndFunction(
       final Session session, final TelemetryEntity entity, final CodeDescriptor descriptor) {
 
     final String[] splitFilePath = descriptor.getFilePath().split("/");
@@ -82,8 +79,10 @@ public final class CodeTelemetryHandler implements TelemetryHandler {
           length(p) = size($classPath) + 1 AND
           all(j IN range(1, length(p) - 1) WHERE nodes(p)[j].name = $classPath[j-1])
 
-        SET file.telemetryKey = $fileTelemetryKey
-        SET function.telemetryKey = $funcTelemetryKey
+        FOREACH (ignored IN CASE WHEN file.telemetryKey = $fileTelemetryKey THEN [] ELSE [1] END |
+          SET file.telemetryKey = $fileTelemetryKey)
+        FOREACH (ignored IN CASE WHEN function.telemetryKey = $funcTelemetryKey THEN [] ELSE [1] END |
+          SET function.telemetryKey = $funcTelemetryKey)
 
         RETURN function;
         """;
@@ -100,11 +99,7 @@ public final class CodeTelemetryHandler implements TelemetryHandler {
             "fileTelemetryKey", descriptor.getFileTelemetryKey(),
             "funcTelemetryKey", descriptor.getFunctionTelemetryKey());
 
-    final Span span = SpanFactory.startNeo4jSpan(tracer, "SET", query, params);
-    final Function result = session.queryForObject(Function.class, query, params);
-    span.end();
-
-    return result != null;
+    return TelemetryWrite.run(session, tracer, "SET", query, params);
   }
 
   /**
@@ -113,7 +108,7 @@ public final class CodeTelemetryHandler implements TelemetryHandler {
    * instrumentation scope. All missing nodes along the path are created. For the file and function
    * node, a telemetry key is set regardless of whether the node previously existed or not.
    */
-  private void ensureFunctionPath(
+  private boolean ensureFunctionPath(
       final Session session, final TelemetryEntity entity, final CodeDescriptor descriptor) {
 
     final String[] splitFilePath = descriptor.getFilePath().split("/");
@@ -150,11 +145,13 @@ public final class CodeTelemetryHandler implements TelemetryHandler {
           WITH last(nodes) AS lastCreated
           REMOVE lastCreated:Directory
           SET lastCreated:FileRevision
-          SET lastCreated.language = $language
+          FOREACH (ignored IN CASE WHEN lastCreated.language = $language THEN [] ELSE [1] END |
+            SET lastCreated.language = $language)
           RETURN lastCreated
         }
         WITH coalesce(lastCreated, deepestNode) AS file
-        SET file.telemetryKey = $fileTelemetryKey
+        FOREACH (ignored IN CASE WHEN file.telemetryKey = $fileTelemetryKey THEN [] ELSE [1] END |
+          SET file.telemetryKey = $fileTelemetryKey)
 
         // Find longest class path match, if a class was specified
         OPTIONAL CALL (file) {
@@ -179,7 +176,8 @@ public final class CodeTelemetryHandler implements TelemetryHandler {
 
         WITH *, coalesce(lastCreatedClass, deepestClassOrFile) AS funcParent
         MERGE (funcParent)-[:CONTAINS]->(function:Function {name: $funcName})
-        SET function.telemetryKey = $funcTelemetryKey
+        FOREACH (ignored IN CASE WHEN function.telemetryKey = $funcTelemetryKey THEN [] ELSE [1] END |
+          SET function.telemetryKey = $funcTelemetryKey)
 
         RETURN function;
         """;
@@ -196,12 +194,10 @@ public final class CodeTelemetryHandler implements TelemetryHandler {
             "language", descriptor.getLanguage().toUpperCase(Locale.US),
             "funcTelemetryKey", descriptor.getFunctionTelemetryKey());
 
-    final Span span = SpanFactory.startNeo4jSpan(tracer, "MERGE", query, params);
-    final Function result = session.queryForObject(Function.class, query, params);
-    span.end();
-
-    if (result == null) {
+    final TelemetryWrite write = TelemetryWrite.run(session, tracer, "MERGE", query, params);
+    if (!write.found()) {
       throw new IllegalStateException("Failed to create path to function node.");
     }
+    return write.changed();
   }
 }

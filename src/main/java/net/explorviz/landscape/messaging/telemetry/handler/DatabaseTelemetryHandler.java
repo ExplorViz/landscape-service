@@ -1,6 +1,5 @@
 package net.explorviz.landscape.messaging.telemetry.handler;
 
-import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
 import io.quarkus.logging.Log;
@@ -8,10 +7,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.Serializable;
 import java.util.Map;
-import net.explorviz.landscape.ogm.database.DatabaseSystem;
 import net.explorviz.landscape.proto.DatabaseDescriptor;
 import net.explorviz.landscape.proto.TelemetryEntity;
-import net.explorviz.landscape.util.otel.SpanFactory;
 import org.neo4j.ogm.session.Session;
 
 /**
@@ -25,7 +22,7 @@ public final class DatabaseTelemetryHandler implements TelemetryHandler {
 
   @Override
   @WithSpan
-  public void saveEntity(final Session session, final TelemetryEntity entity) {
+  public boolean saveEntity(final Session session, final TelemetryEntity entity) {
     if (!entity.hasDatabaseDescriptor()) {
       throw new IllegalArgumentException("Database descriptor is required");
     }
@@ -33,19 +30,20 @@ public final class DatabaseTelemetryHandler implements TelemetryHandler {
     final DatabaseDescriptor descriptor = entity.getDatabaseDescriptor();
 
     if (entity.hasGitCommitHash() && !entity.getGitCommitHash().isEmpty()) {
-      final boolean success = ensureDatabasePathForCommit(session, entity, descriptor);
-      if (success) {
-        return;
+      final TelemetryWrite forCommit = ensureDatabasePathForCommit(session, entity, descriptor);
+      if (forCommit.found()) {
+        return forCommit.changed();
       }
       Log.debugf(
           "Could not create database entity for commit %s, creating runtime entity instead",
           entity.getGitCommitHash());
     }
 
-    final boolean success = ensureDatabasePath(session, entity, descriptor);
-    if (!success) {
+    final TelemetryWrite write = ensureDatabasePath(session, entity, descriptor);
+    if (!write.found()) {
       Log.errorf("Failed to create runtime database entity");
     }
+    return write.changed();
   }
 
   /**
@@ -56,7 +54,7 @@ public final class DatabaseTelemetryHandler implements TelemetryHandler {
    * path are created. For the database system node, a telemetry key is set regardless of whether
    * the node previously existed.
    */
-  private boolean ensureDatabasePathForCommit(
+  private TelemetryWrite ensureDatabasePathForCommit(
       final Session session, final TelemetryEntity entity, final DatabaseDescriptor descriptor) {
 
     final String query =
@@ -65,7 +63,8 @@ public final class DatabaseTelemetryHandler implements TelemetryHandler {
         MATCH (l)-[:CONTAINS]->(:Repository)-[:CONTAINS]->(commit:Commit {hash: $commitHash})
 
         MERGE (l)-[:CONTAINS]->(sys:DatabaseSystem {name: $systemName})<-[:CONTAINS]-(commit)
-        SET sys.telemetryKey = $telemetryKey
+        FOREACH (ignored IN CASE WHEN sys.telemetryKey = $telemetryKey THEN [] ELSE [1] END |
+          SET sys.telemetryKey = $telemetryKey)
 
         OPTIONAL CALL (sys) {
           WITH sys
@@ -92,11 +91,7 @@ public final class DatabaseTelemetryHandler implements TelemetryHandler {
             "databaseName", descriptor.getDatabaseName(),
             "tableName", descriptor.getTableName());
 
-    final Span span = SpanFactory.startNeo4jSpan(tracer, "MERGE", query, params);
-    final DatabaseSystem result = session.queryForObject(DatabaseSystem.class, query, params);
-    span.end();
-
-    return result != null;
+    return TelemetryWrite.run(session, tracer, "MERGE", query, params);
   }
 
   /**
@@ -106,7 +101,7 @@ public final class DatabaseTelemetryHandler implements TelemetryHandler {
    * a database and / or table within the system are also created if they do not yet exist. For the
    * database system, a telemetry key is set regardless of whether the node previously existed.
    */
-  private boolean ensureDatabasePath(
+  private TelemetryWrite ensureDatabasePath(
       final Session session, final TelemetryEntity entity, final DatabaseDescriptor descriptor) {
 
     final String query =
@@ -123,7 +118,8 @@ public final class DatabaseTelemetryHandler implements TelemetryHandler {
         }
         MATCH (l)-[:CONTAINS]->(sys:DatabaseSystem {name: $systemName})
         WHERE NOT (:Commit)-[:CONTAINS]->(sys)
-        SET sys.telemetryKey = $telemetryKey
+        FOREACH (ignored IN CASE WHEN sys.telemetryKey = $telemetryKey THEN [] ELSE [1] END |
+          SET sys.telemetryKey = $telemetryKey)
 
         OPTIONAL CALL (sys) {
           WITH sys
@@ -150,10 +146,6 @@ public final class DatabaseTelemetryHandler implements TelemetryHandler {
             "databaseName", descriptor.getDatabaseName(),
             "tableName", descriptor.getTableName());
 
-    final Span span = SpanFactory.startNeo4jSpan(tracer, "MERGE", query, params);
-    final DatabaseSystem result = session.queryForObject(DatabaseSystem.class, query, params);
-    span.end();
-
-    return result != null;
+    return TelemetryWrite.run(session, tracer, "MERGE", query, params);
   }
 }
