@@ -236,9 +236,22 @@ public class EvolutionResource {
                         commit.getMetricFileCounts(),
                         commit.isHasAccumulatedMetrics(),
                         tagsByCommitHash.getOrDefault(commit.getHash(), List.of()),
-                        toAuthorDto(authorsByCommitHash.get(commit.getHash()), commit.getAuthor())))
+                        toAuthorDto(authorsByCommitHash.get(commit.getHash()), commit.getAuthor()),
+                        parentHashes(commit)))
             .toList(),
         branchToBranchPointMap.get(branchEntry.getKey()));
+  }
+
+  /** The hashes of the commit's parents, the first parent first and the others sorted. */
+  private static List<String> parentHashes(final Commit commit) {
+    final List<String> parentHashes = new ArrayList<>();
+    commit.getFirstParentCommit().map(Commit::getHash).ifPresent(parentHashes::add);
+    commit.getMiscParentCommits().stream()
+        .map(Commit::getHash)
+        .filter(hash -> !parentHashes.contains(hash))
+        .sorted()
+        .forEach(parentHashes::add);
+    return parentHashes;
   }
 
   private static CommitAuthorDto toAuthorDto(
