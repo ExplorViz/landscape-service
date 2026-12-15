@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import net.explorviz.landscape.api.v3.model.AnalysisRunDto;
 import net.explorviz.landscape.api.v3.model.BranchDto;
 import net.explorviz.landscape.api.v3.model.BranchPointDto;
 import net.explorviz.landscape.api.v3.model.CommitAuthorDto;
@@ -27,6 +28,7 @@ import net.explorviz.landscape.api.v3.model.FilteredCommitMetricsDto;
 import net.explorviz.landscape.ogm.Commit;
 import net.explorviz.landscape.ogm.Contributor;
 import net.explorviz.landscape.ogm.Repository;
+import net.explorviz.landscape.repository.AnalysisRunRepository;
 import net.explorviz.landscape.repository.CommitRepository;
 import net.explorviz.landscape.repository.FilteredCommitMetricsService;
 import net.explorviz.landscape.repository.RepositoryRepository;
@@ -50,6 +52,8 @@ public class EvolutionResource {
 
   @Inject SessionFactory sessionFactory;
 
+  @Inject AnalysisRunRepository analysisRunRepository;
+
   @Inject CommitRepository commitRepository;
 
   @Inject RepositoryRepository repositoryRepository;
@@ -64,6 +68,24 @@ public class EvolutionResource {
   public List<String> getRepositoryNames(@RestPath final String landscapeToken) {
     final Session session = sessionFactory.openSession();
     return repositoryRepository.fetchAllRepositoryNamesInLandscape(session, landscapeToken);
+  }
+
+  /**
+   * Returns the analysis runs of a repository with their configuration, the latest first.
+   *
+   * @param landscapeToken token of the landscape that contains the repository
+   * @param repositoryName name of the repository
+   * @return the analysis runs, empty if there are none or the repository is unknown
+   */
+  @GET
+  @Path("/analysis-runs/{repositoryName}")
+  @Produces(MediaType.APPLICATION_JSON)
+  public List<AnalysisRunDto> getAnalysisRuns(
+      @RestPath final String landscapeToken, @RestPath final String repositoryName) {
+    final Session session = sessionFactory.openSession();
+    return analysisRunRepository.findAnalysisRuns(session, landscapeToken, repositoryName).stream()
+        .map(AnalysisRunDto::from)
+        .toList();
   }
 
   @GET

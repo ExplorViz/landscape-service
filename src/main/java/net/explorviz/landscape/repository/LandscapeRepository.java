@@ -16,7 +16,7 @@ public class LandscapeRepository {
   private static final String LANDSCAPE_SUBGRAPH_RELATIONSHIPS =
       "CONTAINS>|HAS_ROOT>|HAS_FIRST_PARENT>|HAS_MISC_PARENT>|REPRESENTS>|BELONGS_TO>"
           + "|IS_TAGGED_WITH>|INHERITS>|ADDED>|DELETED>|MODIFIED>|HAS_VERSION>|GENERATES>|USED>"
-          + "|DERIVED_FROM>|REFERENCES>";
+          + "|DERIVED_FROM>|REFERENCES>|HAS_ANALYSIS_RUN>";
 
   private static final int DELETE_BATCH_SIZE = 10_000;
   private static final int DELETE_BATCH_RETRIES = 3;

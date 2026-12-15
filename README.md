@@ -24,6 +24,7 @@ For development instructions, continue reading below. If you just want to run Ex
   - [Testing](#testing)
 - [Database Model](#database-model)
   - [Node Fields](#node-fields)
+    - [AnalysisRun](#analysisrun)
     - [Application](#application)
     - [Branch](#branch)
     - [Clazz](#clazz)
@@ -53,6 +54,7 @@ For development instructions, continue reading below. If you just want to run Ex
     - [PUT /v3/landscapes/{landscapeToken}/structure/generic/{datasetName}](#put-v3landscapeslandscapetokenstructuregenericdatasetname)
     - [DELETE /v3/landscapes/{landscapeToken}/structure/generic/{datasetName}](#delete-v3landscapeslandscapetokenstructuregenericdatasetname)
     - [GET /v3/landscapes/{landscapeToken}/repositories](#get-v3landscapeslandscapetokenrepositories)
+    - [GET /v3/landscapes/{landscapeToken}/analysis-runs/{repositoryName}](#get-v3landscapeslandscapetokenanalysis-runsrepositoryname)
     - [GET /v3/landscapes/{landscapeToken}/commit-tree/{repositoryName}](#get-v3landscapeslandscapetokencommit-treerepositoryname)
     - [POST /v3/landscapes/{landscapeToken}/commit-tree/{repositoryName}/metrics](#post-v3landscapeslandscapetokencommit-treerepositorynamemetrics)
 
@@ -131,6 +133,38 @@ The tests are also run as part of the git pre-commit hook.
 ![Model of database](resources/db_model.png)
 
 ## Node Fields
+
+### AnalysisRun
+
+A run of the code-analyzer on a repository, with the configuration it ran with, linked from its `Repository` via `HAS_ANALYSIS_RUN`.
+Every run is kept. Options that were not configured are not set; git credentials (username and password) are never stored.
+
+|                 Field                 |           Type            |
+|---------------------------------------|---------------------------|
+| **id**                                | **Long**                  |
+| startTime                             | Instant                   |
+| runMode                               | String (`api` or `ci`)    |
+| repositoryPath                        | String                    |
+| repositoryUrl                         | String                    |
+| branch                                | String                    |
+| analyzeAllBranches                    | boolean                   |
+| includeExpressions                    | String                    |
+| excludeExpressions                    | String                    |
+| applicationPaths                      | Map&lt;String, String&gt; |
+| includeDataStructures                 | boolean                   |
+| startCommit                           | String                    |
+| endCommit                             | String                    |
+| commitAnalysisLimit                   | Integer                   |
+| commitSamplingInterval                | Integer                   |
+| commitSamplingPeriod                  | String                    |
+| maxLocForFullAnalysis                 | Integer                   |
+| firstParentCommitsOnly                | boolean                   |
+| skipCommitsWithoutRelevantFileChanges | boolean                   |
+| anonymized                            | boolean                   |
+| fetchSocialData                       | boolean                   |
+| syncSocialWindow                      | boolean                   |
+| fetchEndDate                          | String                    |
+| socialDataTimeFrameDays               | Integer                   |
 
 ### Application
 
@@ -433,6 +467,32 @@ List<String> getRepositoryNames(String landscapeToken);
 ```
 
 Retrieves the names of all repositories in a landscape.
+
+### GET /v3/landscapes/{landscapeToken}/analysis-runs/{repositoryName}
+
+```Java
+List<AnalysisRunDto> getAnalysisRuns(String landscapeToken, String repositoryName);
+```
+
+Returns the runs of the code-analyzer on a repository, the latest first, each with its start time and the configuration it ran with (see [AnalysisRun](#analysisrun)). Options that were not configured are left out:
+
+```json
+[
+  {
+    "startTime": "2026-12-15T09:30:00Z",
+    "configuration": {
+      "runMode": "api",
+      "branch": "main",
+      "analyzeAllBranches": false,
+      "applicationPaths": { "my-app": "" },
+      "includeDataStructures": true,
+      "commitAnalysisLimit": 100,
+      "firstParentCommitsOnly": true,
+      ...
+    }
+  }
+]
+```
 
 ### GET /v3/landscapes/{landscapeToken}/commit-tree/{repositoryName}
 
