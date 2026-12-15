@@ -237,7 +237,8 @@ public class EvolutionResource {
                         commit.isHasAccumulatedMetrics(),
                         tagsByCommitHash.getOrDefault(commit.getHash(), List.of()),
                         toAuthorDto(authorsByCommitHash.get(commit.getHash()), commit.getAuthor()),
-                        parentHashes(commit)))
+                        parentHashes(commit),
+                        commit.getMessage()))
             .toList(),
         branchToBranchPointMap.get(branchEntry.getKey()));
   }

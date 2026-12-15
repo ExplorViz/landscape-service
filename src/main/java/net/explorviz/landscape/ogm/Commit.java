@@ -30,6 +30,9 @@ public class Commit {
 
   @DateLong private Instant commitDate;
 
+  /** Full commit message. Missing for commits analyzed before messages were sent. */
+  private String message;
+
   @Relationship(type = "BELONGS_TO", direction = Relationship.Direction.OUTGOING)
   private Branch branch;
 
@@ -158,6 +161,14 @@ public class Commit {
 
   public void setCommitDate(final Instant commitDate) {
     this.commitDate = commitDate;
+  }
+
+  public String getMessage() {
+    return message;
+  }
+
+  public void setMessage(final String message) {
+    this.message = message;
   }
 
   public Instant getAuthorDate() {

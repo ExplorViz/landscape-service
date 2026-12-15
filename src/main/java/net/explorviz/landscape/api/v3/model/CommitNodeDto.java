@@ -20,6 +20,7 @@ import java.util.Map;
  * @param tags Git tag names associated with this commit
  * @param author Commit author identity when available
  * @param parents Hashes of the commit's parents, the first parent first. Missing for root commits
+ * @param message Full commit message. Missing for commits analyzed before messages were sent
  */
 public record CommitNodeDto(
     String hash,
@@ -29,4 +30,5 @@ public record CommitNodeDto(
     boolean hasAccumulatedMetrics,
     @JsonInclude(Include.NON_EMPTY) List<String> tags,
     @JsonInclude(Include.NON_NULL) CommitAuthorDto author,
-    @JsonInclude(Include.NON_EMPTY) List<String> parents) {}
+    @JsonInclude(Include.NON_EMPTY) List<String> parents,
+    @JsonInclude(Include.NON_EMPTY) String message) {}

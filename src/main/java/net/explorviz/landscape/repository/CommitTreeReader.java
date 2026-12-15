@@ -51,6 +51,9 @@ final class CommitTreeReader {
     commit.setBranch(branchesByName.computeIfAbsent((String) row.get("branch"), Branch::new));
     commit.setAuthorDate(toInstant(properties.get("authorDate")));
     commit.setCommitDate(toInstant(properties.get("commitDate")));
+    if (properties.get("message") instanceof String message) {
+      commit.setMessage(message);
+    }
     commit.setHasAccumulatedMetrics(Boolean.TRUE.equals(properties.get("hasAccumulatedMetrics")));
     commit.setMetrics(readNumbers(properties, METRIC_PREFIX));
     commit.setMetricFileCounts(readNumbers(properties, FILE_COUNT_PREFIX));

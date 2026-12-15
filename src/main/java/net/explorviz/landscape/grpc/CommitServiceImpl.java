@@ -239,6 +239,9 @@ public class CommitServiceImpl implements CommitService {
     commit.setAuthorDate(
         Instant.ofEpochSecond(
             commitData.getAuthorDate().getSeconds(), commitData.getAuthorDate().getNanos()));
+    if (!commitData.getMessage().isEmpty()) {
+      commit.setMessage(commitData.getMessage());
+    }
     repo.addCommit(commit);
     session.save(List.of(repo, branch, commit));
     return commit;
