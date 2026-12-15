@@ -195,7 +195,8 @@ class StaticStructureQueryTest {
   @Test
   void animationWindowReadsEachFrameAgainstItsPredecessor() {
     final var window =
-        structureRepository.fetchAnimationWindow(session, TOKEN, REPO, 0, -1, 1, "commit", 1000);
+        structureRepository.fetchAnimationWindow(
+            session, TOKEN, REPO, "main", 0, -1, 1, "commit", 1000);
 
     assertEquals(3, window.totalCount());
     assertEquals(

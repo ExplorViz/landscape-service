@@ -353,6 +353,7 @@ public class StructureRepository {
       final Session session,
       final String landscapeToken,
       final String repositoryName,
+      final String branchName,
       final int start,
       final int count,
       final int granularity,
@@ -360,7 +361,7 @@ public class StructureRepository {
       final long bucketSize) {
 
     final List<CommitMeta> commits =
-        fetchOrderedCommits(session, landscapeToken, repositoryName, 0, 0);
+        fetchOrderedCommits(session, landscapeToken, repositoryName, branchName, 0, 0);
 
     final int commitCount = commits.size();
     if (commitCount == 0) {
@@ -439,6 +440,7 @@ public class StructureRepository {
       final Session session,
       final String landscapeToken,
       final String repositoryName,
+      final String branchName,
       final int start,
       final int count,
       final int granularity,
@@ -449,7 +451,8 @@ public class StructureRepository {
       final long rangeTo) {
 
     final List<CommitMeta> commits =
-        fetchOrderedCommits(session, landscapeToken, repositoryName, rangeFrom, rangeTo);
+        fetchOrderedCommits(
+            session, landscapeToken, repositoryName, branchName, rangeFrom, rangeTo);
     final int commitCount = commits.size();
     if (commitCount == 0) {
       return new AnimationWindowDeltaDto(0, 0, List.of());
@@ -683,10 +686,12 @@ public class StructureRepository {
       final Session session,
       final String landscapeToken,
       final String repositoryName,
+      final String branchName,
       final long rangeFrom,
       final long rangeTo) {
     final List<CommitMeta> commits =
-        fetchOrderedCommits(session, landscapeToken, repositoryName, rangeFrom, rangeTo);
+        fetchOrderedCommits(
+            session, landscapeToken, repositoryName, branchName, rangeFrom, rangeTo);
     return AnimationSkeletonReader.fetchSkeleton(session, landscapeToken, repositoryName, commits);
   }
 

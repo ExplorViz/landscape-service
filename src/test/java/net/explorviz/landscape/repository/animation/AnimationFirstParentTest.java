@@ -55,12 +55,12 @@ class AnimationFirstParentTest {
   }
 
   @Test
-  void skeletonUsesFirstParentHistoryOfEachBranch() {
+  void skeletonUsesFirstParentHistoryOfSelectedBranchOnly() {
     final AnimationSkeletonDto skeleton =
-        structureRepository.fetchAnimationSkeleton(session, "animation-test", "repo", 0, 0);
+        structureRepository.fetchAnimationSkeleton(session, "animation-test", "repo", "main", 0, 0);
 
-    assertEquals(List.of("base", "tip", "merge", "feature"), skeleton.orderedCommitHashes());
-    assertEquals(List.of(1000L, 3000L, 4000L, 5000L), skeleton.orderedCommitTimestamps());
+    assertEquals(List.of("base", "tip", "merge"), skeleton.orderedCommitHashes());
+    assertEquals(List.of(1000L, 3000L, 4000L), skeleton.orderedCommitTimestamps());
     assertEquals(Map.of("A.java", 0), skeleton.fqnToFirstOrdinal());
     assertEquals(1, skeleton.landscape().buildings().size());
     assertFalse(
@@ -69,9 +69,46 @@ class AnimationFirstParentTest {
   }
 
   @Test
+  void branchHistoryContinuesIntoTheCommitsItWasForkedFrom() {
+    final AnimationSkeletonDto skeleton =
+        structureRepository.fetchAnimationSkeleton(
+            session, "animation-test", "repo", "feature", 0, 0);
+
+    assertEquals(List.of("base", "feature"), skeleton.orderedCommitHashes());
+  }
+
+  @Test
+  void missingBranchUsesBranchWithMostCommits() {
+    final AnimationSkeletonDto skeleton =
+        structureRepository.fetchAnimationSkeleton(session, "animation-test", "repo", null, 0, 0);
+
+    assertEquals(List.of("base", "tip", "merge"), skeleton.orderedCommitHashes());
+  }
+
+  @Test
+  void unknownBranchHasNoFrames() {
+    final var window =
+        structureRepository.fetchAnimationDeltaWindow(
+            session, "animation-test", "repo", "unknown", 0, -1, 1, "commit", 1000, 1, 0, 0);
+
+    assertEquals(0, window.totalCount());
+  }
+
+  @Test
+  void historyKeepsFirstParentOrderWhenAuthorDatesAreOutOfOrder() {
+    session.query("MATCH (tip:Commit {hash: 'tip'}) SET tip.authorDate = 500", Map.of());
+
+    final AnimationSkeletonDto skeleton =
+        structureRepository.fetchAnimationSkeleton(session, "animation-test", "repo", "main", 0, 0);
+
+    assertEquals(List.of("base", "tip", "merge"), skeleton.orderedCommitHashes());
+  }
+
+  @Test
   void rangeDoesNotTurnMergedSideCommitIntoBranchHead() {
     final AnimationSkeletonDto skeleton =
-        structureRepository.fetchAnimationSkeleton(session, "animation-test", "repo", 2000, 3000);
+        structureRepository.fetchAnimationSkeleton(
+            session, "animation-test", "repo", "main", 2000, 3000);
 
     assertEquals(List.of("tip"), skeleton.orderedCommitHashes());
     assertEquals(Map.of("A.java", 0), skeleton.fqnToFirstOrdinal());
@@ -95,7 +132,7 @@ class AnimationFirstParentTest {
         Map.of());
 
     final AnimationSkeletonDto skeleton =
-        structureRepository.fetchAnimationSkeleton(session, "animation-test", "repo", 0, 0);
+        structureRepository.fetchAnimationSkeleton(session, "animation-test", "repo", "main", 0, 0);
     final var landscape = skeleton.landscape();
     final var city = landscape.cities().values().iterator().next();
     final var district = landscape.districts().values().iterator().next();
@@ -131,16 +168,17 @@ class AnimationFirstParentTest {
         Map.of());
 
     final AnimationSkeletonDto skeleton =
-        structureRepository.fetchAnimationSkeleton(session, "animation-test", "repo", 0, 0);
+        structureRepository.fetchAnimationSkeleton(session, "animation-test", "repo", "main", 0, 0);
 
-    assertEquals(List.of("base", "tip", "merge", "feature"), skeleton.orderedCommitHashes());
+    assertEquals(List.of("base", "tip", "merge"), skeleton.orderedCommitHashes());
     assertEquals(Map.of("A.java", 0, "Added.java", 1), skeleton.fqnToFirstOrdinal());
   }
 
   @Test
   void emptyRangeReturnsEmptySkeleton() {
     final AnimationSkeletonDto skeleton =
-        structureRepository.fetchAnimationSkeleton(session, "animation-test", "repo", 6000, 7000);
+        structureRepository.fetchAnimationSkeleton(
+            session, "animation-test", "repo", "main", 6000, 7000);
 
     assertEquals(List.of(), skeleton.orderedCommitHashes());
     assertEquals(Map.of(), skeleton.fqnToFirstOrdinal());
@@ -153,18 +191,18 @@ class AnimationFirstParentTest {
   void windowCountsAndBucketsOnlyFirstParentCommits() {
     final var window =
         structureRepository.fetchAnimationWindow(
-            session, "animation-test", "repo", 0, -1, 2, "commit", 1000);
+            session, "animation-test", "repo", "main", 0, -1, 2, "commit", 1000);
 
     assertEquals(2, window.totalCount());
     assertEquals(
-        List.of("tip", "feature"), window.frames().stream().map(f -> f.commitHash()).toList());
+        List.of("tip", "merge"), window.frames().stream().map(f -> f.commitHash()).toList());
   }
 
   @Test
   void deltaRangeCountsOnlyFirstParentCommits() {
     final var window =
         structureRepository.fetchAnimationDeltaWindow(
-            session, "animation-test", "repo", 0, -1, 1, "commit", 1000, 1, 2000, 4000);
+            session, "animation-test", "repo", "main", 0, -1, 1, "commit", 1000, 1, 2000, 4000);
 
     assertEquals(2, window.totalCount());
     assertEquals(

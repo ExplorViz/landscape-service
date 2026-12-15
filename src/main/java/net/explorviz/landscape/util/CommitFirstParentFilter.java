@@ -1,10 +1,13 @@
 package net.explorviz.landscape.util;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import net.explorviz.landscape.ogm.Commit;
 
@@ -33,19 +36,16 @@ public final class CommitFirstParentFilter {
     }
 
     final Set<String> reachableHashes = new HashSet<>();
-    for (final Commit head : findBranchHeads(branchCommits, commitsByHash)) {
-      Commit current = head;
-      while (current != null) {
-        if (commitsByHash.containsKey(current.getHash())
-            && !reachableHashes.add(current.getHash())) {
-          break;
-        }
-        current =
-            current
-                .getFirstParentCommit()
-                .filter(parent -> !reachableHashes.contains(parent.getHash()))
-                .orElse(null);
+    Commit current = findBranchHead(branchCommits, commitsByHash);
+    while (current != null) {
+      if (commitsByHash.containsKey(current.getHash()) && !reachableHashes.add(current.getHash())) {
+        break;
       }
+      current =
+          current
+              .getFirstParentCommit()
+              .filter(parent -> !reachableHashes.contains(parent.getHash()))
+              .orElse(null);
     }
 
     return branchCommits.stream()
@@ -53,7 +53,32 @@ public final class CommitFirstParentFilter {
         .toList();
   }
 
-  private static List<Commit> findBranchHeads(
+  /**
+   * Returns the commits of {@code git log --first-parent <branch>}, oldest first: walk backwards
+   * from the branch head following only {@link Commit#getFirstParentCommit()}, also through commits
+   * that belong to other branches (such as the commits a feature branch was forked from).
+   */
+  public static List<Commit> firstParentHistory(final List<Commit> branchCommits) {
+    if (branchCommits.isEmpty()) {
+      return List.of();
+    }
+    final Map<String, Commit> commitsByHash = HashMap.newHashMap(branchCommits.size());
+    for (final Commit commit : branchCommits) {
+      commitsByHash.put(commit.getHash(), commit);
+    }
+
+    final List<Commit> history = new ArrayList<>();
+    final Set<String> visitedHashes = new HashSet<>();
+    Optional<Commit> current = Optional.of(findBranchHead(branchCommits, commitsByHash));
+    while (current.isPresent() && visitedHashes.add(current.get().getHash())) {
+      history.add(current.get());
+      current = current.get().getFirstParentCommit();
+    }
+    Collections.reverse(history);
+    return history;
+  }
+
+  private static Commit findBranchHead(
       final List<Commit> branchCommits, final Map<String, Commit> commitsByHash) {
 
     final Set<String> firstParentHashesOnBranch = new HashSet<>();
@@ -69,11 +94,6 @@ public final class CommitFirstParentFilter {
             .filter(commit -> !firstParentHashesOnBranch.contains(commit.getHash()))
             .toList();
 
-    if (tips.isEmpty()) {
-      return List.of(branchCommits.stream().max(COMMIT_ORDER).orElseThrow());
-    }
-
-    final Commit latestTip = tips.stream().max(COMMIT_ORDER).orElseThrow();
-    return List.of(latestTip);
+    return (tips.isEmpty() ? branchCommits : tips).stream().max(COMMIT_ORDER).orElseThrow();
   }
 }

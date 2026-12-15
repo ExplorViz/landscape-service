@@ -307,6 +307,7 @@ public class StructureResource {
   public AnimationWindowDto getEvolutionAnimation(
       @RestPath final String landscapeToken,
       @RestPath final String repositoryName,
+      @RestQuery final String branch,
       @RestQuery @DefaultValue("0") final int start,
       @RestQuery @DefaultValue("-1") final int count,
       @RestQuery @DefaultValue("1") final int granularity,
@@ -314,7 +315,15 @@ public class StructureResource {
       @RestQuery @DefaultValue("86400000") final long bucketSize) {
     final Session session = sessionFactory.openSession();
     return structureRepository.fetchAnimationWindow(
-        session, landscapeToken, repositoryName, start, count, granularity, groupBy, bucketSize);
+        session,
+        landscapeToken,
+        repositoryName,
+        branch,
+        start,
+        count,
+        granularity,
+        groupBy,
+        bucketSize);
   }
 
   @GET
@@ -323,6 +332,7 @@ public class StructureResource {
   public AnimationWindowDeltaDto getEvolutionAnimationDelta(
       @RestPath final String landscapeToken,
       @RestPath final String repositoryName,
+      @RestQuery final String branch,
       @RestQuery @DefaultValue("0") final int start,
       @RestQuery @DefaultValue("-1") final int count,
       @RestQuery @DefaultValue("1") final int granularity,
@@ -336,6 +346,7 @@ public class StructureResource {
         session,
         landscapeToken,
         repositoryName,
+        branch,
         start,
         count,
         granularity,
@@ -352,11 +363,12 @@ public class StructureResource {
   public AnimationSkeletonDto getEvolutionAnimationSkeleton(
       @RestPath final String landscapeToken,
       @RestPath final String repositoryName,
+      @RestQuery final String branch,
       @RestQuery @DefaultValue("0") final long rangeFrom,
       @RestQuery @DefaultValue("0") final long rangeTo) {
     final Session session = sessionFactory.openSession();
     return structureRepository.fetchAnimationSkeleton(
-        session, landscapeToken, repositoryName, rangeFrom, rangeTo);
+        session, landscapeToken, repositoryName, branch, rangeFrom, rangeTo);
   }
 
   @GET
