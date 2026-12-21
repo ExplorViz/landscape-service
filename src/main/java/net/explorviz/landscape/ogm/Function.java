@@ -31,6 +31,12 @@ public class Function implements Comparable<Function> {
 
   private boolean constructor;
 
+  /**
+   * Whether the function was not found in its class by the code analysis, but is called by other
+   * functions, see {@link net.explorviz.landscape.repository.StaticDependencyWriter}.
+   */
+  private boolean unknown;
+
   private final Set<String> annotations = new HashSet<>();
 
   private final Set<String> modifiers = new HashSet<>();
@@ -85,6 +91,10 @@ public class Function implements Comparable<Function> {
 
   public boolean isConstructor() {
     return constructor;
+  }
+
+  public boolean isUnknown() {
+    return unknown;
   }
 
   public Set<String> getAnnotations() {

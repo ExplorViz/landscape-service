@@ -35,6 +35,7 @@ import net.explorviz.landscape.ogm.AnalysisRun;
  *     the analyzed commits
  * @param fetchEndDate End of the time frame of the fetched issues and pull requests
  * @param socialDataTimeFrameDays Length of the time frame of the fetched issues and pull requests
+ * @param analyzeJavaDependencies Whether static dependencies between Java classes were analyzed
  */
 @JsonInclude(Include.NON_NULL)
 public record AnalysisConfigurationDto(
@@ -59,7 +60,8 @@ public record AnalysisConfigurationDto(
     boolean fetchSocialData,
     boolean syncSocialWindow,
     String fetchEndDate,
-    Integer socialDataTimeFrameDays) {
+    Integer socialDataTimeFrameDays,
+    boolean analyzeJavaDependencies) {
 
   /**
    * Maps the configuration of a stored analysis run.
@@ -90,6 +92,7 @@ public record AnalysisConfigurationDto(
         analysisRun.isFetchSocialData(),
         analysisRun.isSyncSocialWindow(),
         analysisRun.getFetchEndDate(),
-        analysisRun.getSocialDataTimeFrameDays());
+        analysisRun.getSocialDataTimeFrameDays(),
+        analysisRun.isAnalyzeJavaDependencies());
   }
 }

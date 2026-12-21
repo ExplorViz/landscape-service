@@ -25,6 +25,7 @@ import net.explorviz.landscape.ogm.Function;
 import net.explorviz.landscape.ogm.Landscape;
 import net.explorviz.landscape.ogm.Repository;
 import net.explorviz.landscape.repository.FilteredCommitMetricsService;
+import net.explorviz.landscape.repository.StaticDependencyWriter;
 import net.explorviz.landscape.repository.StaticStructureCache;
 import org.jboss.resteasy.reactive.RestQuery;
 import org.neo4j.ogm.model.Result;
@@ -45,6 +46,8 @@ public class ExampleDataResource {
   @Inject StaticStructureCache staticStructureCache;
 
   @Inject FilteredCommitMetricsService filteredCommitMetricsService;
+
+  @Inject StaticDependencyWriter staticDependencyWriter;
 
   @GET
   @Path("/repo")
@@ -182,10 +185,12 @@ public class ExampleDataResource {
 
             MERGE (modelDir)-[:CONTAINS]->(file9:FileRevision {name: "User.java"})
             MERGE (file9)-[:CONTAINS]->(class9:Clazz {name: "User"})
+            MERGE (class9)-[:CONTAINS]->(admin:Clazz {name: "Admin"})
             MERGE (modelDir)-[:CONTAINS]->(file10:FileRevision {name: "Order.java"})
             MERGE (file10)-[:CONTAINS]->(class10:Clazz {name: "Order"})
             MERGE (modelDir)-[:CONTAINS]->(file11:FileRevision {name: "Payment.java"})
             MERGE (file11)-[:CONTAINS]->(class11:Clazz {name: "Payment"})
+            MERGE (class11)-[:CONTAINS]->(:Clazz {name: "Listener"})
             MERGE (modelDir)-[:CONTAINS]->(file12:FileRevision {name: "BaseEntity.java"})
             MERGE (file12)-[:CONTAINS]->(class12:Clazz {name: "BaseEntity"})
 
@@ -230,15 +235,19 @@ public class ExampleDataResource {
             MERGE (commit3)-[:CONTAINS]->(file11)
             MERGE (commit3)-[:CONTAINS]->(file12)
 
-            // Static dependencies are derived from the analysis data, i.e. from import names,
+            // The analysis data the static dependencies are resolved from: import names,
             // superclasses, implemented interfaces, field types and outgoing method calls.
             SET class4.superclassFqns = ["UserService"],
                 class5.superclassFqns = ["OrderService"],
                 class9.superclassFqns = ["BaseEntity"],
                 class10.superclassFqns = ["BaseEntity"],
                 class11.superclassFqns = ["BaseEntity"],
+                // An inner class extending the class of its own file
+                admin.superclassFqns = ["User"],
                 class4.implementedInterfaces = ["UserService"],
                 class5.implementedInterfaces = ["OrderService"],
+                // An inner interface of another file
+                class10.implementedInterfaces = ["net.explorviz.model.Payment.Listener"],
                 file1.importNames = ["net.explorviz.repository.UserRepository",
                   "net.explorviz.model.User", "net.explorviz.util.DateUtil"],
                 file2.importNames = ["net.explorviz.repository.OrderRepository",
@@ -260,16 +269,25 @@ public class ExampleDataResource {
             MERGE (class15)-[:CONTAINS]->(:Field {name: "users", type: "java.util.List<User>"})
             MERGE (class16)-[:CONTAINS]->(:Field {name: "orders", type: "java.util.List<Order>"})
 
-            MERGE (class1)-[:CONTAINS]->(:Function {name: "findUser",
-              outgoingMethodCalls: ["UserServiceImpl"]})
-            MERGE (class2)-[:CONTAINS]->(:Function {name: "createOrder",
-              outgoingMethodCalls: ["OrderServiceImpl", "PaymentService"]})
-            MERGE (class3)-[:CONTAINS]->(:Function {name: "processPayment",
-              outgoingMethodCalls: ["UserServiceImpl"]})
+            // Outgoing method calls name the called class, method and number of arguments.
+            MERGE (class1)-[:CONTAINS]->(findUser:Function {name: "findUser",
+              outgoingMethodCalls: ["UserServiceImpl#findUser/1"]})
+            MERGE (class2)-[:CONTAINS]->(createOrder:Function {name: "createOrder",
+              outgoingMethodCalls: ["OrderServiceImpl#createOrder/0",
+                "PaymentService#processPayment/0"]})
+            MERGE (class3)-[:CONTAINS]->(processPayment:Function {name: "processPayment",
+              outgoingMethodCalls: ["UserServiceImpl#findUser/1", "Payment#Payment/0",
+                "PaymentService#processPayment/0"]})
             MERGE (class15)-[:CONTAINS]->(:Function {name: "handleRequest",
-              outgoingMethodCalls: ["UserService"]})
+              outgoingMethodCalls: ["UserService#findUser"]})
             MERGE (class16)-[:CONTAINS]->(:Function {name: "handleOrder",
-              outgoingMethodCalls: ["OrderService"]})
+              outgoingMethodCalls: ["OrderService#createOrder/0", "OrderService#missing/0"]})
+            // UserServiceImpl overloads findUser: only the one with one parameter is called.
+            CREATE (class4)-[:CONTAINS]->(:Function {name: "findUser"})
+              -[:CONTAINS]->(:Parameter {name: "id", type: "long"})
+            CREATE (class4)-[:CONTAINS]->(:Function {name: "findUser"})
+            MERGE (class5)-[:CONTAINS]->(:Function {name: "createOrder"})
+            MERGE (class11)-[:CONTAINS]->(:Function {name: "Payment", constructor: true})
 
             RETURN
               [file1, file2, file3, file4, file5, file6, file7, file8,
@@ -300,6 +318,21 @@ public class ExampleDataResource {
                     session.save(c);
                   });
             });
+
+    // The commits are complete, so their dependencies can be stored as relationships.
+    session
+        .query(
+            """
+            MATCH (:Landscape {tokenId: "mytokenvalue"})-[:CONTAINS]->(:Repository {name: $repoName})
+              -[:CONTAINS]->(c:Commit)
+            RETURN id(c) AS commitId
+            """,
+            Map.of("repoName", repoName))
+        .queryResults()
+        .forEach(
+            row ->
+                staticDependencyWriter.writeForCommit(
+                    session, ((Number) row.get("commitId")).longValue()));
 
     staticStructureCache.invalidateAll();
     filteredCommitMetricsService.invalidateAll();

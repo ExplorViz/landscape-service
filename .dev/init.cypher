@@ -6,6 +6,7 @@ CREATE INDEX file_revision_repo_file_path IF NOT EXISTS FOR (f:FileRevision) ON 
 CREATE INDEX file_revision_repo_name IF NOT EXISTS FOR (f:FileRevision) ON (f.repoName, f.name);
 CREATE INDEX file_revision_lookup_key IF NOT EXISTS FOR (f:FileRevision) ON (f.lookupKey);
 CREATE INDEX function_name IF NOT EXISTS FOR (f:Function) ON (f.name);
+CREATE INDEX clazz_name IF NOT EXISTS FOR (c:Clazz) ON (c.name);
 CREATE INDEX commit_hash IF NOT EXISTS FOR (c:Commit) ON (c.hash);
 CREATE INDEX commit_commit_date IF NOT EXISTS FOR (c:Commit) ON (c.commitDate);
 CREATE INDEX commit_has_accumulated_metrics IF NOT EXISTS FOR (c:Commit) ON (c.hasAccumulatedMetrics);

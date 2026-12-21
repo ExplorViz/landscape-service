@@ -52,6 +52,7 @@ public class AnalysisRun {
   private boolean syncSocialWindow;
   private String fetchEndDate;
   private Integer socialDataTimeFrameDays;
+  private boolean analyzeJavaDependencies;
 
   public AnalysisRun() {
     // Empty constructor required by Neo4j OGM
@@ -101,6 +102,7 @@ public class AnalysisRun {
         configuration.hasSocialDataTimeFrameDays()
             ? configuration.getSocialDataTimeFrameDays()
             : null;
+    this.analyzeJavaDependencies = configuration.getAnalyzeJavaDependencies();
   }
 
   private static String blankToNull(final String value) {
@@ -197,6 +199,10 @@ public class AnalysisRun {
 
   public boolean isSyncSocialWindow() {
     return syncSocialWindow;
+  }
+
+  public boolean isAnalyzeJavaDependencies() {
+    return analyzeJavaDependencies;
   }
 
   public String getFetchEndDate() {

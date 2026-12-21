@@ -66,7 +66,11 @@ public class FileDetailedMapper {
         clazz.getName(),
         clazz.getType() != null ? clazz.getType().name() : null,
         clazz.getMetrics(),
-        clazz.getFunctions().stream().map(this::mapFunction).collect(Collectors.toList()),
+        // Unknown functions were not found in the class by the analysis, only called.
+        clazz.getFunctions().stream()
+            .filter(function -> !function.isUnknown())
+            .map(this::mapFunction)
+            .collect(Collectors.toList()),
         clazz.getFields().stream().map(this::mapField).collect(Collectors.toList()),
         clazz.getInnerClasses().stream().map(this::mapClazz).collect(Collectors.toList()),
         List.copyOf(clazz.getSuperclassFqns()));

@@ -29,6 +29,7 @@ public class TestUtils {
           "CREATE INDEX file_revision_lookup_key IF NOT EXISTS FOR (f:FileRevision) ON"
               + " (f.lookupKey)",
           "CREATE INDEX function_name IF NOT EXISTS FOR (f:Function) ON (f.name)",
+          "CREATE INDEX clazz_name IF NOT EXISTS FOR (c:Clazz) ON (c.name)",
           "CREATE INDEX commit_hash IF NOT EXISTS FOR (c:Commit) ON (c.hash)");
 
   private TestUtils() {}

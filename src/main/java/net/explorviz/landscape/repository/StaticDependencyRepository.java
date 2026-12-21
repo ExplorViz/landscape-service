@@ -10,65 +10,61 @@ import net.explorviz.landscape.api.v3.model.StaticDependencyType;
 import org.neo4j.ogm.session.Session;
 
 /**
- * Derives static dependencies between the files of a commit from the structure data persisted by
- * the code analysis.
- *
- * <p>The dependencies are not stored as relationships but resolved at query time: the referenced
- * type names (import names of a file, superclasses, implemented interfaces, outgoing method calls
- * and field types of its classes) are reduced to simple names and matched against the names of the
- * classes declared in the files of the same commit. This keeps the write path of the code analysis
- * untouched and resolves references independently of the order in which files were persisted.
+ * Reads the static dependencies between the files of a commit from the relationships between their
+ * classes, or, for method calls, between the functions of their classes, see {@link
+ * StaticDependencyWriter}.
  */
 @ApplicationScoped
 public class StaticDependencyRepository {
 
-  /** Classes, including inner classes, declared in a file. Functions do not contain classes. */
-  private static final String CLASSES_OF_FILE =
-      "(sourceFile)-[:CONTAINS*1..8]->(sourceClass:Clazz)";
-
+  /**
+   * Relationships between classes and functions are shared by all commits containing their file
+   * revisions, so both of their ends are restricted to the files of the commit. Dependencies within
+   * a file connect a building to itself. Of them, only those between classes of the file (extends
+   * and implements) and recursive calls are kept.
+   */
   private static final String QUERY_TEMPLATE =
       """
       MATCH (:Landscape {tokenId: $tokenId})-[:CONTAINS]->(repo:Repository)
         -[:CONTAINS]->(c:Commit {hash: $commitHash})
       WHERE $repositoryName IS NULL OR repo.name = $repositoryName
-      MATCH (c)-[:CONTAINS]->(sourceFile:FileRevision)
+      MATCH (c)-[:CONTAINS]->(sourceFile:FileRevision)-[:CONTAINS*1..8]->%s
+      MATCH %s<-[:CONTAINS]-(targetFile:FileRevision)<-[:CONTAINS]-(c)
       %s
-      WITH DISTINCT c, sourceFile, rawTarget
-      WHERE rawTarget IS NOT NULL AND rawTarget <> ''
-      // Split e.g. "java.util.Map<String, ? extends ns::Foo>[]" into the referenced types and
-      // reduce each of them to its simple name: "Map", "String" and "Foo".
-      UNWIND split(
-        replace(replace(replace(replace(replace(rawTarget, '<', ','), '>', ','), '[', ','),
-          ']', ','), ' ', ','),
-        ',') AS typeName
-      WITH c, sourceFile, last(split(last(split(typeName, '::')), '.')) AS targetName
-      WITH DISTINCT c, sourceFile, targetName
-      WHERE targetName <> '' AND targetName <> '?' AND targetName <> 'extends'
-        AND targetName <> 'super'
-      MATCH (c)-[:CONTAINS]->(targetFile:FileRevision)-[:CONTAINS]->(:Clazz {name: targetName})
       RETURN DISTINCT id(sourceFile) AS sourceId, id(targetFile) AS targetId
       """;
 
-  private static final Map<StaticDependencyType, String> TARGET_EXTRACTION =
-      Map.of(
-          StaticDependencyType.IMPORT,
-          "UNWIND coalesce(sourceFile.importNames, []) AS rawTarget",
-          StaticDependencyType.EXTENDS,
-          "MATCH "
-              + CLASSES_OF_FILE
-              + "\nUNWIND coalesce(sourceClass.superclassFqns, []) AS rawTarget",
-          StaticDependencyType.IMPLEMENTS,
-          "MATCH "
-              + CLASSES_OF_FILE
-              + "\nUNWIND coalesce(sourceClass.implementedInterfaces, []) AS rawTarget",
-          StaticDependencyType.CALLS,
-          "MATCH (sourceFile)-[:CONTAINS*1..9]->(fn:Function)"
-              + "\nUNWIND coalesce(fn.outgoingMethodCalls, []) AS rawTarget",
-          StaticDependencyType.USES_TYPE,
-          "MATCH "
-              + CLASSES_OF_FILE
-              + "-[:CONTAINS]->(field:Field)"
-              + "\nWITH sourceFile, c, field.type AS rawTarget");
+  /**
+   * Path from a class of the source file to the class or function the dependency leads to, {@code
+   * target}. The path back from {@code target} to its file is matched separately, as a recursive
+   * call leads back along the same relationships, which one pattern does not traverse twice.
+   */
+  private static String dependencyPattern(final StaticDependencyType type) {
+    if (type == StaticDependencyType.CALLS) {
+      return "(:Clazz)-[:CONTAINS]->(caller:Function)-[:CALLS]->(target:Function)";
+    }
+    return "(:Clazz)-[:" + type.name() + "]->(target:Clazz)";
+  }
+
+  /**
+   * Path from the end of a dependency back towards the file containing it, see above. Dependencies
+   * lead to classes or functions of classes, inner classes included.
+   */
+  private static String targetPattern(final StaticDependencyType type) {
+    if (type == StaticDependencyType.CALLS) {
+      return "(target)<-[:CONTAINS]-(:Clazz)<-[:CONTAINS*0..7]-(:Clazz)";
+    }
+    return "(target)<-[:CONTAINS*0..7]-(:Clazz)";
+  }
+
+  /** Leaves out the dependencies within a file that are not kept, see above. */
+  private static String fileFilter(final StaticDependencyType type) {
+    return switch (type) {
+      case CALLS -> "WHERE sourceFile <> targetFile OR caller = target";
+      case EXTENDS, IMPLEMENTS -> "";
+      default -> "WHERE sourceFile <> targetFile";
+    };
+  }
 
   /**
    * Fetches the static dependencies of the given type between the files of a commit.
@@ -87,8 +83,6 @@ public class StaticDependencyRepository {
       final String repositoryName,
       final String commitHash,
       final StaticDependencyType type) {
-    final String query = QUERY_TEMPLATE.formatted(TARGET_EXTRACTION.get(type));
-
     final Map<String, Object> params = new HashMap<>();
     params.put("tokenId", landscapeToken);
     params.put("repositoryName", repositoryName);
@@ -96,7 +90,10 @@ public class StaticDependencyRepository {
 
     final List<StaticDependencyDto> dependencies = new ArrayList<>();
     session
-        .query(query, params)
+        .query(
+            QUERY_TEMPLATE.formatted(
+                dependencyPattern(type), targetPattern(type), fileFilter(type)),
+            params)
         .queryResults()
         .forEach(
             row -> {

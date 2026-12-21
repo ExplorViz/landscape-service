@@ -41,6 +41,7 @@ public class CommitMetricsAccumulator {
   @Inject CommitRepository commitRepository;
   @Inject CommitMetricNameRegistry metricNameRegistry;
   @Inject PendingMetricsCommitTracker pendingMetricsCommitTracker;
+  @Inject StaticDependencyWriter staticDependencyWriter;
 
   private static final String FIND_PENDING_COMMITS_FOR_HASH =
       """
@@ -225,6 +226,9 @@ public class CommitMetricsAccumulator {
     }
 
     session.query(UPDATE_COMMIT_METRICS, Map.of("rows", rows));
+
+    // All files of these commits are persisted now, so references between them can be resolved.
+    staticDependencyWriter.writeForCommits(session, landscapeToken, repoName, commitIds);
 
     for (final Long commitId : commitIds) {
       commitRepository.updateLatestFullyPersistedCommitOnBranch(
