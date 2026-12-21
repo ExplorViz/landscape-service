@@ -6,6 +6,8 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import net.explorviz.landscape.api.v3.model.StaticDependencyDto;
 import net.explorviz.landscape.api.v3.model.StaticDependencyType;
@@ -23,6 +25,26 @@ public class StaticDependencyResource {
 
   @Inject SessionFactory sessionFactory;
   @Inject StaticDependencyRepository staticDependencyRepository;
+
+  /**
+   * The static dependencies of all given types, e.g. {@code ?type=IMPORT&type=CALLS}, so that
+   * several types can be shown together. Each dependency carries its type.
+   */
+  @GET
+  public List<StaticDependencyDto> getDependencies(
+      @RestPath final String landscapeToken,
+      @RestQuery final String commitHash,
+      @RestQuery final String repositoryName,
+      @RestQuery("type") final List<StaticDependencyType> types) {
+    if (types == null || types.isEmpty()) {
+      throw new BadRequestException("Query parameter type is required");
+    }
+    final List<StaticDependencyDto> dependencies = new ArrayList<>();
+    for (final StaticDependencyType type : new LinkedHashSet<>(types)) {
+      dependencies.addAll(fetch(landscapeToken, repositoryName, commitHash, type));
+    }
+    return dependencies;
+  }
 
   @GET
   @Path("/imports")

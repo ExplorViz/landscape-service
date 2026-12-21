@@ -288,6 +288,48 @@ class StaticDependencyResourceTest {
     given().get("/v3/landscapes/" + TOKEN + "/staticDependencies/imports").then().statusCode(400);
   }
 
+  @Test
+  void dependenciesOfSeveralTypesAreFetchedTogether() {
+    final List<StaticDependencyDto> dependencies =
+        Arrays.asList(
+            given()
+                .queryParam("commitHash", "commit2")
+                .queryParam("repositoryName", REPO)
+                .queryParam("type", "EXTENDS", "IMPLEMENTS", "EXTENDS")
+                .get("/v3/landscapes/" + TOKEN + "/staticDependencies")
+                .then()
+                .statusCode(200)
+                .extract()
+                .as(StaticDependencyDto[].class));
+
+    final int extendsCount = fetch("extends", "commit2", StaticDependencyType.EXTENDS).size();
+    final int implementsCount =
+        fetch("implements", "commit2", StaticDependencyType.IMPLEMENTS).size();
+    assertEquals(extendsCount + implementsCount, dependencies.size());
+    assertEquals(
+        Set.of(StaticDependencyType.EXTENDS, StaticDependencyType.IMPLEMENTS),
+        dependencies.stream().map(StaticDependencyDto::type).collect(Collectors.toSet()));
+    assertEquals(
+        dependencies.size(),
+        dependencies.stream().map(StaticDependencyDto::id).distinct().count(),
+        "dependency ids must be unique");
+  }
+
+  @Test
+  void fetchingDependenciesTogetherRequiresATypeAndKnownTypes() {
+    given()
+        .queryParam("commitHash", "commit2")
+        .get("/v3/landscapes/" + TOKEN + "/staticDependencies")
+        .then()
+        .statusCode(400);
+    given()
+        .queryParam("commitHash", "commit2")
+        .queryParam("type", "NO_SUCH_TYPE")
+        .get("/v3/landscapes/" + TOKEN + "/staticDependencies")
+        .then()
+        .statusCode(404);
+  }
+
   /** Fetches dependencies and returns them as "sourceFileName->targetFileName". */
   private Set<String> fetch(
       final String endpoint, final String commitHash, final StaticDependencyType expectedType) {
