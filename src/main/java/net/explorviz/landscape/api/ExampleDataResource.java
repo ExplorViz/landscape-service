@@ -126,6 +126,186 @@ public class ExampleDataResource {
     return "Successfully created example \"repo\"";
   }
 
+  @GET
+  @Path("/staticDependencies")
+  @SuppressWarnings("unchecked")
+  public String createTestingStaticDependencies(@RestQuery final String name) {
+    final String repoName = name != null ? name : "static-dependencies-example";
+
+    final Session session = sessionFactory.openSession();
+    final Result result =
+        session.query(
+            """
+            MERGE (l:Landscape {tokenId: "mytokenvalue"})
+            MERGE (l)-[:CONTAINS]->(repo:Repository {name: $repoName})
+            MERGE (repo)-[:CONTAINS]->(main:Branch {name: "main"})
+            MERGE (repo)-[:CONTAINS]->(feature:Branch {name: "feature-a"})
+
+            MERGE (repo)-[:CONTAINS]->(commit1:Commit {hash: "commit1", authorDate: 1000})
+            MERGE (commit1)-[:BELONGS_TO]->(main)
+            MERGE (repo)-[:CONTAINS]->(commit2:Commit {hash: "commit2", authorDate: 2000})
+            MERGE (commit2)-[:BELONGS_TO]->(main)
+            MERGE (commit2)-[:HAS_PARENT]->(commit1)
+            MERGE (repo)-[:CONTAINS]->(commit3:Commit {hash: "commit3", authorDate: 3000})
+            MERGE (commit3)-[:BELONGS_TO]->(feature)
+            MERGE (commit3)-[:HAS_PARENT]->(commit2)
+
+            MERGE (l)-[:CONTAINS]->(app:Application {name: $repoName})
+            MERGE (app)-[:HAS_ROOT]->(rootDir:Directory {name: $repoName})
+            MERGE (rootDir)-[:CONTAINS]->(d1:Directory {name: "net"})
+            MERGE (d1)-[:CONTAINS]->(d2:Directory {name: "explorviz"})
+            MERGE (d2)-[:CONTAINS]->(serviceDir:Directory {name: "service"})
+            MERGE (d2)-[:CONTAINS]->(repositoryDir:Directory {name: "repository"})
+            MERGE (d2)-[:CONTAINS]->(modelDir:Directory {name: "model"})
+            MERGE (d2)-[:CONTAINS]->(utilDir:Directory {name: "util"})
+            MERGE (d2)-[:CONTAINS]->(controllerDir:Directory {name: "controller"})
+
+            MERGE (serviceDir)-[:CONTAINS]->(innerServiceDir:Directory {name: "impl"})
+
+            MERGE (serviceDir)-[:CONTAINS]->(file1:FileRevision {name: "UserService.java"})
+            MERGE (file1)-[:CONTAINS]->(class1:Clazz {name: "UserService"})
+            MERGE (serviceDir)-[:CONTAINS]->(file2:FileRevision {name: "OrderService.java"})
+            MERGE (file2)-[:CONTAINS]->(class2:Clazz {name: "OrderService"})
+            MERGE (serviceDir)-[:CONTAINS]->(file3:FileRevision {name: "PaymentService.java"})
+            MERGE (file3)-[:CONTAINS]->(class3:Clazz {name: "PaymentService"})
+            MERGE (innerServiceDir)-[:CONTAINS]->(file4:FileRevision {name: "UserServiceImpl.java"})
+            MERGE (file4)-[:CONTAINS]->(class4:Clazz {name: "UserServiceImpl"})
+            MERGE (innerServiceDir)-[:CONTAINS]->(file5:FileRevision {name: "OrderServiceImpl.java"})
+            MERGE (file5)-[:CONTAINS]->(class5:Clazz {name: "OrderServiceImpl"})
+
+            MERGE (repositoryDir)-[:CONTAINS]->(file6:FileRevision {name: "UserRepository.java"})
+            MERGE (file6)-[:CONTAINS]->(class6:Clazz {name: "UserRepository"})
+            MERGE (repositoryDir)-[:CONTAINS]->(file7:FileRevision {name: "OrderRepository.java"})
+            MERGE (file7)-[:CONTAINS]->(class7:Clazz {name: "OrderRepository"})
+            MERGE (repositoryDir)-[:CONTAINS]->(file8:FileRevision {name: "PaymentRepository.java"})
+            MERGE (file8)-[:CONTAINS]->(class8:Clazz {name: "PaymentRepository"})
+
+            MERGE (modelDir)-[:CONTAINS]->(file9:FileRevision {name: "User.java"})
+            MERGE (file9)-[:CONTAINS]->(class9:Clazz {name: "User"})
+            MERGE (modelDir)-[:CONTAINS]->(file10:FileRevision {name: "Order.java"})
+            MERGE (file10)-[:CONTAINS]->(class10:Clazz {name: "Order"})
+            MERGE (modelDir)-[:CONTAINS]->(file11:FileRevision {name: "Payment.java"})
+            MERGE (file11)-[:CONTAINS]->(class11:Clazz {name: "Payment"})
+            MERGE (modelDir)-[:CONTAINS]->(file12:FileRevision {name: "BaseEntity.java"})
+            MERGE (file12)-[:CONTAINS]->(class12:Clazz {name: "BaseEntity"})
+
+            MERGE (utilDir)-[:CONTAINS]->(file13:FileRevision {name: "DateUtil.java"})
+            MERGE (file13)-[:CONTAINS]->(class13:Clazz {name: "DateUtil"})
+            MERGE (utilDir)-[:CONTAINS]->(file14:FileRevision {name: "ValidationUtil.java"})
+            MERGE (file14)-[:CONTAINS]->(class14:Clazz {name: "ValidationUtil"})
+
+            MERGE (controllerDir)-[:CONTAINS]->(file15:FileRevision {name: "UserController.java"})
+            MERGE (file15)-[:CONTAINS]->(class15:Clazz {name: "UserController"})
+            MERGE (controllerDir)-[:CONTAINS]->(file16:FileRevision {name: "OrderController.java"})
+            MERGE (file16)-[:CONTAINS]->(class16:Clazz {name: "OrderController"})
+
+            MERGE (repo)-[:HAS_ROOT]->(rootDir)
+
+            MERGE (commit1)-[:CONTAINS]->(file9)
+            MERGE (commit1)-[:CONTAINS]->(file10)
+            MERGE (commit1)-[:CONTAINS]->(file12)
+
+            MERGE (commit2)-[:CONTAINS]->(file1)
+            MERGE (commit2)-[:CONTAINS]->(file2)
+            MERGE (commit2)-[:CONTAINS]->(file3)
+            MERGE (commit2)-[:CONTAINS]->(file4)
+            MERGE (commit2)-[:CONTAINS]->(file5)
+            MERGE (commit2)-[:CONTAINS]->(file6)
+            MERGE (commit2)-[:CONTAINS]->(file7)
+            MERGE (commit2)-[:CONTAINS]->(file8)
+            MERGE (commit2)-[:CONTAINS]->(file9)
+            MERGE (commit2)-[:CONTAINS]->(file10)
+            MERGE (commit2)-[:CONTAINS]->(file11)
+            MERGE (commit2)-[:CONTAINS]->(file12)
+            MERGE (commit2)-[:CONTAINS]->(file13)
+            MERGE (commit2)-[:CONTAINS]->(file14)
+
+            MERGE (commit3)-[:CONTAINS]->(file15)
+            MERGE (commit3)-[:CONTAINS]->(file16)
+            MERGE (commit3)-[:CONTAINS]->(file1)
+            MERGE (commit3)-[:CONTAINS]->(file2)
+            MERGE (commit3)-[:CONTAINS]->(file3)
+            MERGE (commit3)-[:CONTAINS]->(file9)
+            MERGE (commit3)-[:CONTAINS]->(file10)
+            MERGE (commit3)-[:CONTAINS]->(file11)
+            MERGE (commit3)-[:CONTAINS]->(file12)
+
+            // Static dependencies are derived from the analysis data, i.e. from import names,
+            // superclasses, implemented interfaces, field types and outgoing method calls.
+            SET class4.superclassFqns = ["UserService"],
+                class5.superclassFqns = ["OrderService"],
+                class9.superclassFqns = ["BaseEntity"],
+                class10.superclassFqns = ["BaseEntity"],
+                class11.superclassFqns = ["BaseEntity"],
+                class4.implementedInterfaces = ["UserService"],
+                class5.implementedInterfaces = ["OrderService"],
+                file1.importNames = ["net.explorviz.repository.UserRepository",
+                  "net.explorviz.model.User", "net.explorviz.util.DateUtil"],
+                file2.importNames = ["net.explorviz.repository.OrderRepository",
+                  "net.explorviz.model.Order", "net.explorviz.util.DateUtil"],
+                file3.importNames = ["net.explorviz.repository.PaymentRepository",
+                  "net.explorviz.model.Payment", "net.explorviz.util.ValidationUtil"],
+                file4.importNames = ["net.explorviz.repository.UserRepository",
+                  "net.explorviz.model.User"],
+                file5.importNames = ["net.explorviz.repository.OrderRepository",
+                  "net.explorviz.model.Order"],
+                file15.importNames = ["net.explorviz.service.UserService",
+                  "net.explorviz.model.User"],
+                file16.importNames = ["net.explorviz.service.OrderService",
+                  "net.explorviz.model.Order"]
+
+            MERGE (class1)-[:CONTAINS]->(:Field {name: "user", type: "User"})
+            MERGE (class2)-[:CONTAINS]->(:Field {name: "order", type: "Order"})
+            MERGE (class3)-[:CONTAINS]->(:Field {name: "payment", type: "Payment"})
+            MERGE (class15)-[:CONTAINS]->(:Field {name: "users", type: "java.util.List<User>"})
+            MERGE (class16)-[:CONTAINS]->(:Field {name: "orders", type: "java.util.List<Order>"})
+
+            MERGE (class1)-[:CONTAINS]->(:Function {name: "findUser",
+              outgoingMethodCalls: ["UserServiceImpl"]})
+            MERGE (class2)-[:CONTAINS]->(:Function {name: "createOrder",
+              outgoingMethodCalls: ["OrderServiceImpl", "PaymentService"]})
+            MERGE (class3)-[:CONTAINS]->(:Function {name: "processPayment",
+              outgoingMethodCalls: ["UserServiceImpl"]})
+            MERGE (class15)-[:CONTAINS]->(:Function {name: "handleRequest",
+              outgoingMethodCalls: ["UserService"]})
+            MERGE (class16)-[:CONTAINS]->(:Function {name: "handleOrder",
+              outgoingMethodCalls: ["OrderService"]})
+
+            RETURN
+              [file1, file2, file3, file4, file5, file6, file7, file8,
+               file9, file10, file11, file12, file13, file14, file15, file16] AS files,
+              [class1, class2, class3, class4, class5, class6, class7, class8,
+               class9, class10, class11, class12, class13, class14, class15, class16] AS classes;
+            """,
+            Map.of("repoName", repoName));
+
+    result
+        .queryResults()
+        .forEach(
+            qr -> {
+              final List<FileRevision> files = (List<FileRevision>) qr.get("files");
+              final List<Clazz> classes = (List<Clazz>) qr.get("classes");
+
+              files.forEach(
+                  f -> {
+                    addFunctionsToFile(f);
+                    addRandomFileMetrics(f);
+                    session.save(f);
+                  });
+
+              classes.forEach(
+                  c -> {
+                    addFunctionsToClass(c);
+                    addRandomClassMetrics(c);
+                    session.save(c);
+                  });
+            });
+
+    staticStructureCache.invalidateAll();
+    filteredCommitMetricsService.invalidateAll();
+    return "Successfully created example \"staticDependencies\"";
+  }
+
   @SuppressWarnings("unchecked")
   public void createTestingRepositoryDifferentBranchPoint(final String name) {
     final String repoName = name != null ? name : "hello-underworld";
