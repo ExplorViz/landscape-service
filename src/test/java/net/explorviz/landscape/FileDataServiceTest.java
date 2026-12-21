@@ -18,11 +18,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.explorviz.landscape.api.v3.model.FileDetailedDto.DependencyDto;
 import net.explorviz.landscape.ogm.Commit;
 import net.explorviz.landscape.ogm.Dependency;
+import net.explorviz.landscape.ogm.DependencyDeclaration;
 import net.explorviz.landscape.ogm.FileRevision;
 import net.explorviz.landscape.proto.AiCategory;
-import net.explorviz.landscape.proto.AiLibraryData;
 import net.explorviz.landscape.proto.ClassData;
 import net.explorviz.landscape.proto.ClassType;
 import net.explorviz.landscape.proto.CommitData;
@@ -34,9 +35,12 @@ import net.explorviz.landscape.proto.FileDataService;
 import net.explorviz.landscape.proto.FileIdentifier;
 import net.explorviz.landscape.proto.FunctionData;
 import net.explorviz.landscape.proto.Language;
+import net.explorviz.landscape.proto.LibraryData;
 import net.explorviz.landscape.proto.ParameterData;
 import net.explorviz.landscape.proto.StateDataRequest;
 import net.explorviz.landscape.proto.StateDataService;
+import net.explorviz.landscape.repository.FileDetailedContext;
+import net.explorviz.landscape.repository.FileDetailedMapper;
 import net.explorviz.landscape.repository.PendingMetricsCommitTracker;
 import net.explorviz.landscape.util.ExpectedCounts;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,6 +62,8 @@ class FileDataServiceTest {
   @Inject SessionFactory sessionFactory;
 
   @Inject PendingMetricsCommitTracker pendingMetricsCommitTracker;
+
+  @Inject FileDetailedMapper fileDetailedMapper;
 
   private Session session;
   private String landscapeToken;
@@ -1632,18 +1638,22 @@ class FileDataServiceTest {
                     DependencyData.newBuilder()
                         .setName("langchain-openai")
                         .setVersionSpecifier("==0.2.0")
-                        .addExtras("dev")
                         .setLine(2)
-                        .setAiLibrary(
-                            AiLibraryData.newBuilder()
+                        .setLibrary(
+                            LibraryData.newBuilder()
                                 .setName("LangChain")
-                                .setCategory(AiCategory.LLM_FRAMEWORK)))
+                                .addAiCategories(AiCategory.MCP)
+                                .addAiCategories(AiCategory.LLM_FRAMEWORK)))
                 .addDependencies(
                     DependencyData.newBuilder()
                         .setName("flask")
                         .setVersionSpecifier(">=3.0")
-                        .setMarker("python_version >= \"3.10\"")
                         .setLine(3))
+                .addDependencies(
+                    DependencyData.newBuilder()
+                        .setName("django")
+                        .setLine(4)
+                        .setLibrary(LibraryData.newBuilder().setName("Django")))
                 .build())
         .await()
         .atMost(Duration.ofSeconds(GRPC_AWAIT_SECONDS));
@@ -1652,9 +1662,11 @@ class FileDataServiceTest {
         session
             .query(
                 """
-                MATCH (:FileRevision {hash: $hash})-[:CONTAINS]->(d:Dependency {name: $name})
-                RETURN d.versionSpecifier AS versionSpecifier, d.line AS line,
-                       d.aiLibrary AS aiLibrary, d.aiCategory AS aiCategory
+                MATCH (:FileRevision {hash: $hash})-[c:DECLARES]->(d:Dependency {name: $name})
+                RETURN d.versionSpecifier AS versionSpecifier, c.line AS line,
+                       d.line IS NOT NULL AS hasLineOnNode,
+                       d.isAi AS isAi, d.library AS library,
+                       d.aiCategories AS aiCategories
                 """,
                 Map.of("hash", fileHash, "name", "langchain-openai"))
             .queryResults()
@@ -1662,8 +1674,20 @@ class FileDataServiceTest {
             .next();
     assertEquals("==0.2.0", langchain.get("versionSpecifier"));
     assertEquals(2L, ((Number) langchain.get("line")).longValue());
-    assertEquals("LangChain", langchain.get("aiLibrary"));
-    assertEquals("LLM_FRAMEWORK", langchain.get("aiCategory"));
+    assertEquals(false, langchain.get("hasLineOnNode"));
+    assertEquals(true, langchain.get("isAi"));
+    assertEquals("LangChain", langchain.get("library"));
+    assertEquals(
+        2L,
+        session.queryForObject(
+            Long.class,
+            """
+            MATCH (:FileRevision {hash: $hash})-[:DECLARES]->(d:Dependency)
+            WHERE d.isAi = false RETURN count(d)
+            """,
+            Map.of("hash", fileHash)));
+    assertEquals(
+        List.of("MCP", "LLM_FRAMEWORK"), List.of((Object[]) langchain.get("aiCategories")));
 
     session.clear();
     final Long fileRevisionId =
@@ -1671,15 +1695,32 @@ class FileDataServiceTest {
             Long.class,
             "MATCH (f:FileRevision {hash: $hash}) RETURN id(f)",
             Map.of("hash", fileHash));
+    final FileRevision fileRevision = session.load(FileRevision.class, fileRevisionId, 1);
+    assertEquals(
+        List.of(2, 3, 4),
+        fileRevision.getDependencies().stream().map(DependencyDeclaration::getLine).toList());
+    assertEquals(
+        List.of(2, 3, 4),
+        fileDetailedMapper
+            .map(new FileDetailedContext(fileRevision, null, repoName, null, filePath))
+            .dependencies()
+            .stream()
+            .map(DependencyDto::line)
+            .toList());
     final List<Dependency> dependencies =
-        List.copyOf(session.load(FileRevision.class, fileRevisionId, 1).getDependencies());
-    assertEquals(2, dependencies.size());
+        fileRevision.getDependencies().stream().map(DependencyDeclaration::getDependency).toList();
+    assertEquals(3, dependencies.size());
     assertEquals("langchain-openai", dependencies.get(0).getName());
-    assertEquals(List.of("dev"), dependencies.get(0).getExtras());
     assertEquals("flask", dependencies.get(1).getName());
-    assertEquals("python_version >= \"3.10\"", dependencies.get(1).getMarker());
-    assertEquals(null, dependencies.get(1).getAiLibrary());
-    assertEquals(null, dependencies.get(1).getAiCategory());
+    assertEquals(true, dependencies.get(0).isAi());
+    assertEquals(false, dependencies.get(1).isAi());
+    assertEquals(null, dependencies.get(1).getLibrary());
+    assertEquals(List.of("MCP", "LLM_FRAMEWORK"), dependencies.get(0).getAiCategories());
+    assertEquals(List.of(), dependencies.get(1).getAiCategories());
+    // A known library without AI categories is not an AI dependency
+    assertEquals("Django", dependencies.get(2).getLibrary());
+    assertEquals(false, dependencies.get(2).isAi());
+    assertEquals(List.of(), dependencies.get(2).getAiCategories());
   }
 
   @Test

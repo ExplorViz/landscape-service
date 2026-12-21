@@ -51,7 +51,7 @@ public class ChildNodeBatchWriter {
       """
       UNWIND $rows AS row
       MATCH (parent) WHERE id(parent) = row.parentId
-      CREATE (parent)-[:CONTAINS]->(d:Dependency {name: row.name})
+      CREATE (parent)-[:DECLARES {line: row.line}]->(d:Dependency {name: row.name})
       SET d += row.props
       """;
 
@@ -201,6 +201,7 @@ public class ChildNodeBatchWriter {
         final Map<String, Object> row = new LinkedHashMap<>();
         row.put("parentId", parentId);
         row.put("name", dependency.getName());
+        row.put("line", dependency.getLine());
         row.put("props", buildDependencyProps(dependency));
         rows.add(row);
       }
@@ -216,12 +217,14 @@ public class ChildNodeBatchWriter {
   private static Map<String, Object> buildDependencyProps(final DependencyData dependency) {
     final Map<String, Object> props = new LinkedHashMap<>();
     props.put("versionSpecifier", dependency.getVersionSpecifier());
-    props.put("extras", dependency.getExtrasList());
-    props.put("marker", dependency.getMarker());
-    props.put("line", dependency.getLine());
-    if (dependency.hasAiLibrary()) {
-      props.put("aiLibrary", dependency.getAiLibrary().getName());
-      props.put("aiCategory", dependency.getAiLibrary().getCategory().name());
+    if (dependency.hasLibrary()) {
+      props.put("library", dependency.getLibrary().getName());
+    }
+    final List<String> aiCategories =
+        dependency.getLibrary().getAiCategoriesList().stream().map(Enum::name).toList();
+    props.put("isAi", !aiCategories.isEmpty());
+    if (!aiCategories.isEmpty()) {
+      props.put("aiCategories", aiCategories);
     }
     return props;
   }

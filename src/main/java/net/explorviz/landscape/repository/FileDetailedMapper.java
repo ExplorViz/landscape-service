@@ -10,6 +10,7 @@ import net.explorviz.landscape.api.v3.model.FileDetailedDto.FieldDto;
 import net.explorviz.landscape.api.v3.model.FileDetailedDto.FunctionDto;
 import net.explorviz.landscape.ogm.Clazz;
 import net.explorviz.landscape.ogm.Dependency;
+import net.explorviz.landscape.ogm.DependencyDeclaration;
 import net.explorviz.landscape.ogm.Field;
 import net.explorviz.landscape.ogm.FileRevision;
 import net.explorviz.landscape.ogm.Function;
@@ -50,15 +51,15 @@ public class FileDetailedMapper {
             .collect(Collectors.toList()));
   }
 
-  private DependencyDto mapDependency(final Dependency dependency) {
+  private DependencyDto mapDependency(final DependencyDeclaration declaration) {
+    final Dependency dependency = declaration.getDependency();
     return new DependencyDto(
         dependency.getName(),
         dependency.getVersionSpecifier(),
-        dependency.getExtras(),
-        dependency.getMarker(),
-        dependency.getLine(),
-        dependency.getAiLibrary(),
-        dependency.getAiCategory());
+        declaration.getLine(),
+        dependency.isAi(),
+        dependency.getLibrary(),
+        dependency.getAiCategories());
   }
 
   private ClazzDto mapClazz(final Clazz clazz) {
