@@ -1,7 +1,5 @@
 package net.explorviz.landscape.ogm;
 
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import org.neo4j.ogm.annotation.GeneratedValue;
 import org.neo4j.ogm.annotation.Id;
@@ -9,14 +7,11 @@ import org.neo4j.ogm.annotation.NodeEntity;
 
 /**
  * A package declared in a dependency manifest such as {@code requirements.txt}. Each {@link
- * FileRevision} of the manifest contains its own dependencies, like it contains its own functions.
+ * FileRevision} of the manifest has its own dependency nodes, like it has its own functions. Where
+ * the file declares them is stored on the edge, see {@link DependencyDeclaration}.
  */
 @NodeEntity
-public class Dependency implements Comparable<Dependency> {
-
-  private static final Comparator<Dependency> ORDER =
-      Comparator.comparingInt(Dependency::getLine)
-          .thenComparing(Dependency::getName, Comparator.nullsFirst(Comparator.naturalOrder()));
+public class Dependency {
 
   @Id @GeneratedValue private Long id;
 
@@ -26,19 +21,14 @@ public class Dependency implements Comparable<Dependency> {
   /** Version specifier without whitespace, e.g. {@code >=0.2,<0.3}; empty if not pinned. */
   private String versionSpecifier;
 
-  private final List<String> extras = new ArrayList<>();
+  /** Whether the package was classified as an AI library. */
+  private boolean isAi;
 
-  /** Environment marker, e.g. {@code python_version < "3.11"}; empty if none. */
-  private String marker;
+  /** Display name of the library, e.g. {@code LangChain}; null if the library is not known. */
+  private String library;
 
-  /** Line in the manifest where the declaration starts. */
-  private int line;
-
-  /** Display name of the AI library, e.g. {@code LangChain}; null if not an AI library. */
-  private String aiLibrary;
-
-  /** Category of the AI library, e.g. {@code LLM_FRAMEWORK}; null if not an AI library. */
-  private String aiCategory;
+  /** AI categories of the library, e.g. {@code LLM_FRAMEWORK}; null if not an AI library. */
+  private List<String> aiCategories;
 
   public Dependency() {
     // Empty constructor required by Neo4j OGM
@@ -56,29 +46,16 @@ public class Dependency implements Comparable<Dependency> {
     return versionSpecifier;
   }
 
-  public List<String> getExtras() {
-    return List.copyOf(extras);
+  public boolean isAi() {
+    return isAi;
   }
 
-  public String getMarker() {
-    return marker;
+  public String getLibrary() {
+    return library;
   }
 
-  public int getLine() {
-    return line;
-  }
-
-  public String getAiLibrary() {
-    return aiLibrary;
-  }
-
-  public String getAiCategory() {
-    return aiCategory;
-  }
-
-  @Override
-  public int compareTo(final Dependency other) {
-    return ORDER.compare(this, other);
+  public List<String> getAiCategories() {
+    return aiCategories == null ? List.of() : List.copyOf(aiCategories);
   }
 
   @Override

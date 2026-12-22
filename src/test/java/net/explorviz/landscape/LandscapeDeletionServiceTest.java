@@ -2,6 +2,7 @@ package net.explorviz.landscape;
 
 import static net.explorviz.landscape.util.TestUtils.assertNodeCounts;
 import static net.explorviz.landscape.util.TestUtils.resetDatabase;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -63,6 +64,23 @@ class LandscapeDeletionServiceTest {
 
     assertFalse(landscapeExists(TOKEN_TO_DELETE));
     assertNodeCounts(session, ExpectedCounts.builder().build());
+  }
+
+  @Test
+  void deleteLandscapeDataRemovesDependencies() {
+    persistStaticLandscape(TOKEN_TO_DELETE);
+    session.query(
+        "MATCH (f:FileRevision) CREATE (f)-[:DECLARES {line: 1}]->(:Dependency {name: 'openai'})",
+        Map.of());
+    assertEquals(1L, countDependencies());
+
+    landscapeDeletionService.deleteLandscapeData(TOKEN_TO_DELETE);
+
+    assertEquals(0L, countDependencies());
+  }
+
+  private long countDependencies() {
+    return session.queryForObject(Long.class, "MATCH (d:Dependency) RETURN count(d)", Map.of());
   }
 
   @Test

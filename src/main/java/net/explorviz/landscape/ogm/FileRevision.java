@@ -52,8 +52,8 @@ public class FileRevision implements Comparable<FileRevision> {
   private final SortedSet<Function> functions = new TreeSet<>();
 
   /** Packages declared in this file if it is a dependency manifest, e.g. requirements.txt. */
-  @Relationship(type = "CONTAINS", direction = Relationship.Direction.OUTGOING)
-  private final SortedSet<Dependency> dependencies = new TreeSet<>();
+  @Relationship(type = "DECLARES", direction = Relationship.Direction.OUTGOING)
+  private final SortedSet<DependencyDeclaration> dependencies = new TreeSet<>();
 
   /**
    * Whether we have seen a {@link net.explorviz.landscape.proto.FileData} message for this file.
@@ -129,7 +129,7 @@ public class FileRevision implements Comparable<FileRevision> {
     functions.add(function);
   }
 
-  public SortedSet<Dependency> getDependencies() {
+  public SortedSet<DependencyDeclaration> getDependencies() {
     return new TreeSet<>(dependencies);
   }
 
