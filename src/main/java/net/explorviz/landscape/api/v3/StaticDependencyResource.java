@@ -9,6 +9,7 @@ import jakarta.ws.rs.core.MediaType;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import net.explorviz.landscape.api.v3.model.StaticDependencyDto;
 import net.explorviz.landscape.api.v3.model.StaticDependencyType;
 import net.explorviz.landscape.repository.StaticDependencyRepository;
@@ -36,14 +37,58 @@ public class StaticDependencyResource {
       @RestQuery final String commitHash,
       @RestQuery final String repositoryName,
       @RestQuery("type") final List<StaticDependencyType> types) {
-    if (types == null || types.isEmpty()) {
-      throw new BadRequestException("Query parameter type is required");
-    }
     final List<StaticDependencyDto> dependencies = new ArrayList<>();
-    for (final StaticDependencyType type : new LinkedHashSet<>(types)) {
+    for (final StaticDependencyType type : distinctTypes(types)) {
       dependencies.addAll(fetch(landscapeToken, repositoryName, commitHash, type));
     }
     return dependencies;
+  }
+
+  /**
+   * The static dependencies of all given types of two compared commits, each with whether it was
+   * added in the second commit, removed from the first, changed or left unchanged. Their ends are
+   * the buildings of the comparison landscape of the two commits.
+   */
+  @GET
+  @Path("/comparison")
+  public List<StaticDependencyDto> compareDependencies(
+      @RestPath final String landscapeToken,
+      @RestQuery final String firstCommitHash,
+      @RestQuery final String secondCommitHash,
+      @RestQuery final String repositoryName,
+      @RestQuery("type") final List<StaticDependencyType> types) {
+    requireCommitHash("firstCommitHash", firstCommitHash);
+    requireCommitHash("secondCommitHash", secondCommitHash);
+    final List<StaticDependencyDto> dependencies = new ArrayList<>();
+    for (final StaticDependencyType type : distinctTypes(types)) {
+      dependencies.addAll(
+          staticDependencyRepository.compareDependencies(
+              sessionFactory.openSession(),
+              landscapeToken,
+              repositoryOrAll(repositoryName),
+              firstCommitHash,
+              secondCommitHash,
+              type));
+    }
+    return dependencies;
+  }
+
+  private static Set<StaticDependencyType> distinctTypes(final List<StaticDependencyType> types) {
+    if (types == null || types.isEmpty()) {
+      throw new BadRequestException("Query parameter type is required");
+    }
+    return new LinkedHashSet<>(types);
+  }
+
+  private static void requireCommitHash(final String name, final String commitHash) {
+    if (commitHash == null || commitHash.isBlank()) {
+      throw new BadRequestException("Query parameter " + name + " is required");
+    }
+  }
+
+  /** {@code null}, i.e. all repositories of the landscape, without a repository name. */
+  private static String repositoryOrAll(final String repositoryName) {
+    return repositoryName == null || repositoryName.isBlank() ? null : repositoryName;
   }
 
   @GET
@@ -96,11 +141,12 @@ public class StaticDependencyResource {
       final String repositoryName,
       final String commitHash,
       final StaticDependencyType type) {
-    if (commitHash == null || commitHash.isBlank()) {
-      throw new BadRequestException("Query parameter commitHash is required");
-    }
-    final String repo = repositoryName == null || repositoryName.isBlank() ? null : repositoryName;
+    requireCommitHash("commitHash", commitHash);
     return staticDependencyRepository.fetchDependencies(
-        sessionFactory.openSession(), landscapeToken, repo, commitHash, type);
+        sessionFactory.openSession(),
+        landscapeToken,
+        repositoryOrAll(repositoryName),
+        commitHash,
+        type);
   }
 }

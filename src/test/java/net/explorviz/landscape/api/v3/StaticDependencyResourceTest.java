@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import net.explorviz.landscape.api.v3.model.CommitComparison;
 import net.explorviz.landscape.api.v3.model.StaticDependencyDto;
 import net.explorviz.landscape.api.v3.model.StaticDependencyType;
 import net.explorviz.landscape.repository.StaticDependencyWriter;
@@ -330,6 +331,83 @@ class StaticDependencyResourceTest {
         .statusCode(404);
   }
 
+  @Test
+  void dependenciesOfComparedCommitsAreMarkedAsAddedRemovedOrUnchanged() {
+    final List<StaticDependencyDto> dependencies =
+        Arrays.asList(
+            given()
+                .queryParam("firstCommitHash", "commit2")
+                .queryParam("secondCommitHash", "commit3")
+                .queryParam("repositoryName", REPO)
+                .queryParam("type", "IMPORT")
+                .get("/v3/landscapes/" + TOKEN + "/staticDependencies/comparison")
+                .then()
+                .statusCode(200)
+                .extract()
+                .as(StaticDependencyDto[].class));
+
+    assertEquals(
+        dependencies.size(),
+        dependencies.stream().map(StaticDependencyDto::id).distinct().count(),
+        "dependency ids must be unique");
+    final Map<String, String> fileNames = fileNamesById();
+    final Map<String, CommitComparison> comparisons =
+        dependencies.stream()
+            .collect(
+                Collectors.toMap(
+                    d ->
+                        fileNames.get(d.sourceBuildingId())
+                            + "->"
+                            + fileNames.get(d.targetBuildingId()),
+                    StaticDependencyDto::commitComparison));
+
+    assertEquals(
+        Map.ofEntries(
+            // Commit 3 keeps the services and models, but not the repositories and utilities.
+            Map.entry("UserService.java->User.java", CommitComparison.UNCHANGED),
+            Map.entry("OrderService.java->Order.java", CommitComparison.UNCHANGED),
+            Map.entry("PaymentService.java->Payment.java", CommitComparison.UNCHANGED),
+            // It adds the controllers.
+            Map.entry("UserController.java->UserService.java", CommitComparison.ADDED),
+            Map.entry("UserController.java->User.java", CommitComparison.ADDED),
+            Map.entry("OrderController.java->OrderService.java", CommitComparison.ADDED),
+            Map.entry("OrderController.java->Order.java", CommitComparison.ADDED),
+            Map.entry("UserService.java->UserRepository.java", CommitComparison.REMOVED),
+            Map.entry("UserService.java->DateUtil.java", CommitComparison.REMOVED),
+            Map.entry("OrderService.java->OrderRepository.java", CommitComparison.REMOVED),
+            Map.entry("OrderService.java->DateUtil.java", CommitComparison.REMOVED),
+            Map.entry("PaymentService.java->PaymentRepository.java", CommitComparison.REMOVED),
+            Map.entry("PaymentService.java->ValidationUtil.java", CommitComparison.REMOVED),
+            Map.entry("UserServiceImpl.java->UserRepository.java", CommitComparison.REMOVED),
+            Map.entry("UserServiceImpl.java->User.java", CommitComparison.REMOVED),
+            Map.entry("OrderServiceImpl.java->OrderRepository.java", CommitComparison.REMOVED),
+            Map.entry("OrderServiceImpl.java->Order.java", CommitComparison.REMOVED)),
+        comparisons);
+  }
+
+  @Test
+  void comparingDependenciesRequiresBothCommitsAndATypeAndKnownTypes() {
+    given()
+        .queryParam("firstCommitHash", "commit2")
+        .queryParam("type", "IMPORT")
+        .get("/v3/landscapes/" + TOKEN + "/staticDependencies/comparison")
+        .then()
+        .statusCode(400);
+    given()
+        .queryParam("firstCommitHash", "commit2")
+        .queryParam("secondCommitHash", "commit3")
+        .get("/v3/landscapes/" + TOKEN + "/staticDependencies/comparison")
+        .then()
+        .statusCode(400);
+    given()
+        .queryParam("firstCommitHash", "commit2")
+        .queryParam("secondCommitHash", "commit3")
+        .queryParam("type", "NO_SUCH_TYPE")
+        .get("/v3/landscapes/" + TOKEN + "/staticDependencies/comparison")
+        .then()
+        .statusCode(404);
+  }
+
   /** Fetches dependencies and returns them as "sourceFileName->targetFileName". */
   private Set<String> fetch(
       final String endpoint, final String commitHash, final StaticDependencyType expectedType) {
@@ -350,15 +428,19 @@ class StaticDependencyResourceTest {
         dependencies.stream().map(StaticDependencyDto::id).distinct().count(),
         "dependency ids must be unique");
 
+    final Map<String, String> fileNames = fileNamesById();
+    return dependencies.stream()
+        .map(d -> fileNames.get(d.sourceBuildingId()) + "->" + fileNames.get(d.targetBuildingId()))
+        .collect(Collectors.toSet());
+  }
+
+  private Map<String, String> fileNamesById() {
     final Map<String, String> fileNames = new HashMap<>();
     sessionFactory
         .openSession()
         .query("MATCH (f:FileRevision) RETURN toString(id(f)) AS id, f.name AS name", Map.of())
         .queryResults()
         .forEach(row -> fileNames.put((String) row.get("id"), (String) row.get("name")));
-
-    return dependencies.stream()
-        .map(d -> fileNames.get(d.sourceBuildingId()) + "->" + fileNames.get(d.targetBuildingId()))
-        .collect(Collectors.toSet());
+    return fileNames;
   }
 }
