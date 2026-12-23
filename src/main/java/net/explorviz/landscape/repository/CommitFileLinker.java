@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 import net.explorviz.landscape.ogm.Commit;
 import net.explorviz.landscape.proto.CommitData;
 import net.explorviz.landscape.proto.FileIdentifier;
+import net.explorviz.landscape.repository.rename.CommitRenamedFileLinker;
 import org.neo4j.ogm.session.Session;
 
 /** Links file revisions to commits during {@code CommitData} persistence. */

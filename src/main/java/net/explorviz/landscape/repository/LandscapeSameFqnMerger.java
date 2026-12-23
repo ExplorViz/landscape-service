@@ -4,12 +4,12 @@ import net.explorviz.landscape.api.v3.model.landscape.BuildingDto;
 import net.explorviz.landscape.api.v3.model.landscape.CityDto;
 import net.explorviz.landscape.api.v3.model.landscape.DistrictDto;
 
-final class LandscapeSameFqnMerger {
+public final class LandscapeSameFqnMerger {
 
   private LandscapeSameFqnMerger() {}
 
   @SuppressWarnings("unchecked")
-  static <T> T merge(final T first, final T second) {
+  public static <T> T merge(final T first, final T second) {
     if (first instanceof DistrictDto a && second instanceof DistrictDto b) {
       return (T) mergeDistricts(a, b);
     }

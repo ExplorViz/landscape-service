@@ -1,4 +1,4 @@
-package net.explorviz.landscape.repository;
+package net.explorviz.landscape.repository.rename;
 
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -11,6 +11,10 @@ import java.util.Optional;
 import net.explorviz.landscape.proto.CommitData;
 import net.explorviz.landscape.proto.FileIdentifier;
 import net.explorviz.landscape.proto.FileRename;
+import net.explorviz.landscape.repository.CommitRepository;
+import net.explorviz.landscape.repository.FileRevisionIdCache;
+import net.explorviz.landscape.repository.FileRevisionLookupKey;
+import net.explorviz.landscape.repository.FileRevisionRepository;
 import org.neo4j.ogm.model.Result;
 import org.neo4j.ogm.session.Session;
 

@@ -34,6 +34,9 @@ import net.explorviz.landscape.api.v3.model.landscape.DistrictDto;
 import net.explorviz.landscape.api.v3.model.landscape.FlatLandscapeDto;
 import net.explorviz.landscape.repository.animation.AnimationCommitReader.CommitMeta;
 import net.explorviz.landscape.repository.animation.AnimationSkeletonReader;
+import net.explorviz.landscape.repository.rename.CommitRenameResolverFactory;
+import net.explorviz.landscape.repository.rename.LandscapeRenameDetector;
+import net.explorviz.landscape.repository.rename.LandscapeRenames;
 import net.explorviz.landscape.util.otel.SpanFactory;
 import org.neo4j.ogm.model.Result;
 import org.neo4j.ogm.session.Session;
@@ -42,6 +45,7 @@ import org.neo4j.ogm.session.Session;
 public class StructureRepository {
 
   @Inject Tracer tracer;
+  @Inject CommitRenameResolverFactory commitRenameResolverFactory;
 
   private static final FlatLandscapeMerger LANDSCAPE_MERGER = new FlatLandscapeMerger();
 
@@ -252,10 +256,36 @@ public class StructureRepository {
                 staticRequest(
                     SECOND_RESULT_KEY, request.repositoryName(), request.secondCommitHash())));
 
-    return LANDSCAPE_MERGER.merge(
+    return mergeComparison(
+        session,
         request.landscapeToken(),
+        request.repositoryName(),
+        request.firstCommitHash(),
+        request.secondCommitHash(),
         landscapeOrEmpty(landscapes, FIRST_RESULT_KEY, request.landscapeToken()),
         landscapeOrEmpty(landscapes, SECOND_RESULT_KEY, request.landscapeToken()));
+  }
+
+  /**
+   * Merges the landscapes of two compared commits. Renamed and moved districts and buildings are
+   * detected, so that they are only shown once, under their name in the second commit.
+   */
+  private FlatLandscapeDto mergeComparison(
+      final Session session,
+      final String landscapeToken,
+      final String repositoryName,
+      final String firstCommitHash,
+      final String secondCommitHash,
+      final FlatLandscapeDto first,
+      final FlatLandscapeDto second) {
+
+    final LandscapeRenames renames =
+        LandscapeRenameDetector.detect(
+            first,
+            second,
+            commitRenameResolverFactory.between(
+                session, landscapeToken, repositoryName, firstCommitHash, secondCommitHash));
+    return LANDSCAPE_MERGER.merge(landscapeToken, first, second, renames);
   }
 
   /**
@@ -290,8 +320,12 @@ public class StructureRepository {
         parts.add(first);
       } else {
         parts.add(
-            LANDSCAPE_MERGER.merge(
+            mergeComparison(
+                session,
                 landscapeToken,
+                selections.get(i).repositoryName(),
+                selections.get(i).commitHashes().get(0),
+                selections.get(i).commitHashes().get(1),
                 first,
                 landscapeOrEmpty(landscapes, selectionKey(i, 1), landscapeToken)));
       }
