@@ -238,8 +238,8 @@ public class DirectoryRepository {
          }
         DELETE r
         MERGE (dstParent)-[:CONTAINS]->(notInDst)
-        MATCH (src)-[:CONTAINS*0..]->(n)
-        WHERE NOT (dst)-[:CONTAINS*0..]->(n)
+        MATCH (src)-[:CONTAINS|DECLARES*0..]->(n)
+        WHERE NOT (dst)-[:CONTAINS|DECLARES*0..]->(n)
         DETACH DELETE n;
         """,
         Map.of("sourceDirId", sourceDirectoryId, "destinationDirId", destinationDirectoryId));

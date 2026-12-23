@@ -205,19 +205,18 @@ Every run is kept. Options that were not configured are not set; git credentials
 
 ### Dependency
 
-A package declared in a dependency manifest such as `requirements.txt`, contained in the manifest's `FileRevision` via `CONTAINS`.
-`aiLibrary` and `aiCategory` are only set for packages the code-analyzer classified as AI libraries.
+A package declared in a dependency manifest such as `requirements.txt`, linked from the manifest's `FileRevision` via `DECLARES`.
+The `DECLARES` edge has the field `line` (int), the line in the manifest where the declaration starts.
+`isAi` is always set and tells whether the code-analyzer classified the package as an AI library. `aiCategories` is only set if it did. `library` is the display name of the library the package belongs to and is only set if the library is known, which currently applies to AI libraries only. A library can have several categories, the most reliable one comes first.
 
 |      Field       |        Type        |
 |------------------|--------------------|
 | **id**           | **Long**           |
 | name             | String             |
 | versionSpecifier | String             |
-| extras           | List&lt;String&gt; |
-| marker           | String             |
-| line             | int                |
-| aiLibrary        | String             |
-| aiCategory       | String             |
+| isAi             | boolean            |
+| library          | String             |
+| aiCategories     | List&lt;String&gt; |
 
 ### Directory
 
